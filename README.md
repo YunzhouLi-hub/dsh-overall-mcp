@@ -7,7 +7,7 @@
 <p align="center"><a href="README.zh-CN.md">中文</a> | English</p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.0.12-4d6bfe" alt="version 1.0.12"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.0.13-4d6bfe" alt="version 1.0.13"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -92,6 +92,8 @@ Quit DSH before running the command. Use your profile name in place of `desktop`
 Use the MCP and Skill pages to check their respective installed items. Skill checks inspect each market installation and explain missing receipts. GitHub Skill installs record the exact downloaded commit. The plugin actions menu checks published GitHub Releases for GitHub installations and official release archives.
 
 **The host loads Skills when a session starts.** After adding or removing a Skill, restart DSH and use a new session. Discovery does not mean a running session has loaded it; Skills have no enable switch.
+
+Use 查看技能 on a GitHub repository to select a directory containing SKILL.md. Installation uses the commit shown in the picker. Interrupted refreshes retain indexed entries. The local backup is skills-index.json.bak.
 
 ## Local index and network access
 

@@ -24,7 +24,7 @@ import {
 	cursorsForWalk,
 	limitsForModes,
 	minStarsForWalk,
-	mergeSkillRows,
+	mergeSkillRows, completedSkillSources,
 	mergeTruncations,
 	needsSkillWalk,
 	normalizeCursors,
@@ -500,6 +500,7 @@ test('merge keeps firstSeen, refreshes what was seen, and drops what is gone', a
 	const fresh = [{ id: 'skillhub:a', source: 'skillhub', name: 'a', downloads: 9 }];
 	const merged = mergeSkillRows(previous, fresh, {
 		at,
+		pruneSources: ['skillhub'],
 		keepMs: 7 * 24 * 60 * 60 * 1000,
 		now: () => Date.parse('2026-10-29T00:00:00.000Z'),
 	});
@@ -517,6 +518,25 @@ test('merge orders by downloads and honours the row cap', async () => {
 	];
 	const merged = mergeSkillRows([], rows, { maxRows: 1 });
 	assert.deepEqual(merged.map((row) => row.id), ['skillhub:high']);
+});
+
+test('invalid index structure blocks a walk before rows can be lost', async () => {
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'skill-index-'));
+	const file = path.join(dir, 'skills-index.json');
+	const row = { id: 'skillhub:a', source: 'skillhub' };
+	try {
+		for (const value of [{}, { rows: {} }, { version: 99, rows: [row] }, { rows: [row, null] }, { rows: [row, row] }]) {
+			const raw = JSON.stringify(value);
+			await fs.writeFile(file, raw);
+			const result = await readSkillIndexDocument(file, fs.readFile);
+			assert.ok(result.damaged);
+			if (value.rows?.length === 2) assert.deepEqual(result.doc.rows, [row]);
+			else assert.equal(result.doc, null);
+			assert.equal(await fs.readFile(file, 'utf8'), raw);
+		}
+	} finally {
+		await fs.rm(dir, { recursive: true, force: true });
+	}
 });
 
 test('the document round-trips through disk, and damage is reported not repaired', async () => {
@@ -974,4 +994,18 @@ test('completed skill sampling starts a new generation instead of reusing a full
   assert.equal(fetch.calls.length, 1);
   assert.equal(result.rows[0].downloads, 99);
   assert.equal(result.cursors.skillhub.sampleStartedAt, new Date(now()).toISOString());
+});
+
+test('interrupted and capped walks retain old identities, pruning requires verified full coverage', () => {
+	const old = [{ id: 'old', source: 'skillhub', lastSeen: '2020-01-01', downloads: 0 }];
+	const newer = [{ id: 'new', source: 'skillhub', downloads: 200 }];
+	const modes = { skillhub: 'full' };
+	const walk = { complete: true, rows: newer, walked: ['skillhub'], cursors: { skillhub: { done: true } }, truncations: [] };
+	assert.deepEqual(mergeSkillRows(old, newer, { maxRows: 1 }), old);
+	assert.equal(mergeSkillRows(old, newer).length, 2);
+	assert.deepEqual(completedSkillSources(walk, modes), ['skillhub']);
+	assert.deepEqual(completedSkillSources(walk, { skillhub: 'slice' }), []);
+	for (const change of [{ complete: false }, { rows: [] }, { partial: '停止' }, { truncations: [{ source: 'skillhub' }] }]) {
+		assert.deepEqual(completedSkillSources({ ...walk, ...change }, modes), []);
+	}
 });

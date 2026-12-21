@@ -6,11 +6,11 @@ import { readFileSync as readReleaseFile } from "node:fs";
   const manifestUrl = new URL("./package.json", import.meta.url);
   try {
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
-    if (manifest.version !== "1.0.12") throw new Error("package.json version does not match the host");
+    if (manifest.version !== "1.0.13") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "64c0d191962fcf4ccb1cb10148ae23bcfe9f1786d8d50eb63015506388c12b67") throw new Error("client/client.js does not match the host");
+    if (digest !== "b2b96c2ab2c6831875edb91168c43cbc5e80ace5b13290d7f51c67e316a29dbc") throw new Error("client/client.js does not match the host");
   } catch (cause) {
-    throw new Error("dsh-overall-mcp 1.0.12: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
+    throw new Error("dsh-overall-mcp 1.0.13: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
 }
 
@@ -567,7 +567,8 @@ function parsePackageInvocation(entry) {
     } else if (!booleanFlags.has(token)) return null;
   }
   selected ??= positional ?? { token: tokens[index], at: index, prefix: "" };
-  const split = splitPackageSpec(selected.token);
+  const exact = manager === "pypi" && /^([a-z0-9][a-z0-9_.-]*)==([^\s=]+)$/i.exec(selected.token);
+  const split = exact ? { pkg: exact[1], version: exact[2], separator: "==" } : splitPackageSpec(selected.token);
   if (!split || !/^(?:@[A-Za-z0-9_.-]+\/)?[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(split.pkg)) return null;
   return { manager, ...split, argsIndex: offset + selected.at, ...selected.prefix ? { specPrefix: selected.prefix } : {} };
 }
@@ -606,7 +607,8 @@ function pinArgs(entry, version) {
   const args = Array.isArray(entry.args) ? entry.args.map(String) : [];
   const invocation = parsePackageInvocation(entry);
   if (!invocation) return args;
-  args[invocation.argsIndex] = `${invocation.specPrefix ?? ""}${packageSpec(invocation.pkg, version)}`;
+  const spec = invocation.separator === "==" ? invocation.pkg + "==" + version : packageSpec(invocation.pkg, version);
+  args[invocation.argsIndex] = (invocation.specPrefix ?? "") + spec;
   return args;
 }
 async function fetchJson(url, { fetchImpl = fetch, timeoutMs = 1e4 } = {}) {
@@ -632,15 +634,32 @@ async function latestPackageVersion(manager, pkg, opts = {}) {
   if (!latest) throw new Error("no published version found");
   return String(latest);
 }
+function comparable(manager, version) {
+  if (manager === "npm") return publishedVersion(version);
+  return /^v?\d+(?:\.\d+)*$/i.test(version) ? version.replace(/^v/i, "") : null;
+}
 async function checkEntryUpdate(entry, opts = {}) {
   const invocation = parsePackageInvocation(entry);
   if (!invocation) {
     return { detectable: false, reason: "not launched through a package runner" };
   }
   const { manager, pkg, version } = invocation;
+  const unpinned = version === null || version === "latest";
+  const current = comparable(manager, version);
+  if (!unpinned && !current) {
+    return {
+      detectable: false,
+      manager,
+      pkg,
+      current: version,
+      updateAvailable: false,
+      reason: "\u7248\u672C\u8868\u8FBE\u5F0F " + version + " \u65E0\u6CD5\u6309\u56FA\u5B9A\u7248\u672C\u6BD4\u8F83\uFF0C\u5DF2\u4FDD\u7559\u542F\u52A8\u914D\u7F6E"
+    };
+  }
   try {
     const latest = await latestPackageVersion(manager, pkg, opts);
-    const unpinned = version === null;
+    const upstream = comparable(manager, latest);
+    if (!upstream) throw new Error("\u4E0A\u6E38\u7248\u672C\u683C\u5F0F\u6682\u4E0D\u652F\u6301\u81EA\u52A8\u6BD4\u8F83\uFF1A" + latest);
     return {
       detectable: true,
       manager,
@@ -649,7 +668,7 @@ async function checkEntryUpdate(entry, opts = {}) {
       latest,
       unpinned,
       // An unpinned runner already resolves to the newest release.
-      updateAvailable: !unpinned && compareVersions(latest, version) > 0
+      updateAvailable: !unpinned && compareVersions(upstream, current) > 0
     };
   } catch (err) {
     return {
@@ -666,7 +685,9 @@ async function checkEntryUpdate(entry, opts = {}) {
 function checkDescribesEntry(entry, stored) {
   if (!stored) return false;
   if (stored.current === void 0) return true;
-  const pinned = parsePackageInvocation(entry)?.version ?? null;
+  const invocation = parsePackageInvocation(entry);
+  const pinned = invocation?.version ?? null;
+  if (stored.updateAvailable && (!pinned || !comparable(invocation.manager, pinned))) return false;
   if (pinned === null) return true;
   return String(stored.current) === String(pinned);
 }
@@ -7018,8 +7039,10 @@ function githubSkillTreeRevision(body, dir) {
   if (!/^[a-f\d]{40}$/i.test(revision ?? "")) throw new Error("GitHub \u672A\u8FD4\u56DE\u53EF\u6BD4\u8F83\u7684\u76EE\u5F55\u7248\u672C");
   return revision;
 }
-async function githubDirFiles(item, state) {
-  const target = item.install || {};
+async function githubTree(target, state) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(target.repo) || target.repo.split("/").some((part) => part === "." || part === "..")) {
+    throw new Error("\u65E0\u6548\u7684 GitHub \u4ED3\u5E93\u6807\u8BC6");
+  }
   const ref = target.ref || (await githubJson(`https://api.github.com/repos/${target.repo}`, "GitHub repository", state)).default_branch;
   if (typeof ref !== "string" || !ref) throw new Error("GitHub did not provide a default branch");
   const commit = /^[a-f\d]{40}$/i.test(ref) ? ref : (await githubJson(
@@ -7036,6 +7059,23 @@ async function githubDirFiles(item, state) {
   if (tree.truncated) throw new Error("\u8FD9\u4E2A\u4ED3\u5E93\u592A\u5927\uFF0CGitHub \u622A\u65AD\u4E86\u6587\u4EF6\u5217\u8868\uFF0C\u65E0\u6CD5\u6309\u76EE\u5F55\u5B89\u88C5");
   if (!Array.isArray(tree.tree)) throw new Error("GitHub \u672A\u8FD4\u56DE\u5B8C\u6574\u6587\u4EF6\u6811");
   const blobs = tree.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path);
+  return { commit, blobs };
+}
+function githubSkillDirectories(blobs) {
+  const dirs = /* @__PURE__ */ new Set();
+  for (const file of blobs) {
+    if (typeof file !== "string" || path5.posix.basename(file).toLowerCase() !== "skill.md") continue;
+    const parts = file.split("/");
+    if (parts.some((part) => !part || part === "." || part === ".." || /[\\:\x00-\x1f]/.test(part))) continue;
+    const dir = parts.slice(0, -1).join("/");
+    if (dirs.has(dir)) throw new Error("\u540C\u4E00\u76EE\u5F55\u4E2D\u53D1\u73B0\u591A\u4E2A SKILL.md\uFF0C\u8BF7\u6838\u5B9E\u4ED3\u5E93\u5185\u5BB9");
+    dirs.add(dir);
+  }
+  return [...dirs].sort();
+}
+async function githubDirFiles(item, state) {
+  const target = item.install;
+  const { commit, blobs } = await githubTree(target, state);
   const prefix = target.dir ? target.dir.replace(/\/+$/, "") + "/" : "";
   if (!findSkillManifest(blobs, prefix)) throw new Error(`\u8FD9\u4E2A\u4ED3\u5E93\u5728 ${target.dir || "\u6839\u76EE\u5F55"} \u91CC\u6CA1\u6709 SKILL.md`);
   const wanted = blobs.filter((p) => p.startsWith(prefix));
@@ -7277,6 +7317,23 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
     github.featured = FEATURED_GITHUB_SKILL_COUNT;
     return { sources, items: combined };
   }
+  async function repositorySkills(item) {
+    const { repo } = item.install;
+    const { commit, blobs } = await githubTree(item.install, state);
+    const items = githubSkillDirectories(blobs).map((dir) => {
+      const name2 = dir ? path5.posix.basename(dir) : repo.split("/")[1];
+      const pageUrl = "https://github.com/" + repo + "/tree/" + commit + (dir ? "/" + dir.split("/").map(encodeURIComponent).join("/") : "");
+      return {
+        id: "github:" + repo + ":" + (dir || "."),
+        source: "github",
+        name: name2,
+        pageUrl,
+        installable: true,
+        install: { kind: "github-dir", repo, dir, ref: commit }
+      };
+    });
+    return { repo, commit, items };
+  }
   async function install({ item, targetDir }) {
     if (!item || !item.installable) throw new Error("\u8FD9\u4E2A\u6761\u76EE\u4E0D\u80FD\u76F4\u63A5\u5B89\u88C5");
     const kind = item.install && item.install.kind;
@@ -7346,7 +7403,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
       }
     }
   }
-  return { list, install, metrics, applyMetrics, checkInstalledUpdates, sources: SKILL_MARKET_SOURCES };
+  return { list, install, repositorySkills, metrics, applyMetrics, checkInstalledUpdates, sources: SKILL_MARKET_SOURCES };
 }
 var _internal = { skillhubItem, clawhubItem, frontmatter: parseFrontmatter, parseRepoRef };
 
@@ -7611,7 +7668,7 @@ async function walkSkillIndex({
     requests += 1;
     const response = await fetchImpl(url, {
       headers: headersFor(source),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS2)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
     });
     const status = Number(response?.status ?? 0);
     if (status === 429 || status === 403 && Number(response?.headers?.get?.("x-ratelimit-remaining")) === 0) {
@@ -7626,7 +7683,14 @@ async function walkSkillIndex({
       const text = await response?.text?.().catch(() => "") ?? "";
       throw new Error(`${source} returned ${status}: ${clip3(text, 200) || "no body"}`);
     }
-    return response.json();
+    const body = await response.json();
+    const list = source === "skillhub" ? body?.data?.skills : source === "clawhub" ? body?.items ?? body?.results : body?.items;
+    if (!Array.isArray(list)) throw new Error(source + " \u6CA1\u6709\u8FD4\u56DE\u6709\u6548\u7684\u6280\u80FD\u5217\u8868");
+    if (source === "github" && body.incomplete_results) throw new Error("GitHub \u641C\u7D22\u7ED3\u679C\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u7A0D\u540E\u7EE7\u7EED\u6536\u5F55");
+    if (source === "skillhub" && !list.length && Number(body.data.total) > state[source].page * slices[source].pageSize) {
+      throw new Error("SkillHub \u5728\u5230\u8FBE\u76EE\u5F55\u672B\u5C3E\u524D\u8FD4\u56DE\u4E86\u7A7A\u9875");
+    }
+    return body;
   };
   const tick = (source, page, at) => {
     onProgress?.({
@@ -7813,20 +7877,28 @@ async function walkSkillIndex({
     walked: [...walked]
   };
 }
+function completedSkillSources(walk, modes) {
+  if (!walk.complete || walk.partial) return [];
+  const observed = new Set(walk.rows.map((row) => row.source));
+  return walk.walked.filter((source) => modes[source] === "full" && walk.cursors[source]?.done && observed.has(source) && !walk.truncations.some((item) => item.source === source));
+}
 function mergeSkillRows(previous, fresh, {
   at = (/* @__PURE__ */ new Date()).toISOString(),
   keepMs = SKILL_INDEX_KEEP_MS,
+  pruneSources = [],
   maxRows = SKILL_INDEX_MAX_ROWS,
   now = Date.now
 } = {}) {
   const merged = /* @__PURE__ */ new Map();
+  const prune = new Set(pruneSources);
   const cutoff = now() - keepMs;
   const previousRows = Array.isArray(previous) ? previous.filter((row) => row?.id) : [];
   for (const row of previousRows) {
     const seen = Date.parse(row.lastSeen ?? "") || 0;
-    if (seen && seen < cutoff) continue;
+    if (prune.has(row.source) && seen && seen < cutoff) continue;
     merged.set(String(row.id), row);
   }
+  const retained2 = new Set(merged.keys());
   for (const row of fresh ?? []) {
     const id = String(row?.id ?? "");
     if (!id) continue;
@@ -7834,7 +7906,10 @@ function mergeSkillRows(previous, fresh, {
     merged.set(id, { ...row, firstSeen: held?.firstSeen ?? row.firstSeen ?? at, lastSeen: at });
   }
   const cap = Math.max(1, Number(maxRows) || 0, previousRows.length);
-  return [...merged.values()].sort(compareRows).slice(0, cap);
+  const sorted = [...merged.values()].sort(compareRows);
+  if (sorted.length <= cap) return sorted;
+  let room = cap - retained2.size;
+  return sorted.filter((row) => retained2.has(row.id) || room-- > 0);
 }
 function normalizeSkillIndexDocument(raw) {
   const sources = new Set(SKILL_MARKET_SOURCES);
@@ -7890,7 +7965,14 @@ async function readSkillIndexDocument(file, readFileImpl) {
   try {
     const parsed = JSON.parse(raw);
     if (parsed === null || typeof parsed !== "object") return { doc: null, damaged: "JSON \u9876\u5C42\u4E0D\u662F\u5BF9\u8C61" };
+    if (!Array.isArray(parsed.rows)) return { doc: null, damaged: "Skill \u7D22\u5F15\u7F3A\u5C11\u6709\u6548\u7684 rows \u6570\u7EC4" };
+    if (parsed.version !== void 0 && parsed.version !== SKILL_INDEX_VERSION) {
+      return { doc: null, damaged: "\u4E0D\u652F\u6301\u7684 Skill \u7D22\u5F15\u7248\u672C\uFF1A" + String(parsed.version) };
+    }
     const doc = normalizeSkillIndexDocument(parsed);
+    if (doc.rows.length !== parsed.rows.length) {
+      return { doc: doc.rows.length ? doc : null, damaged: "Skill \u7D22\u5F15\u5305\u542B\u65E0\u6548\u3001\u91CD\u590D\u6216\u6765\u6E90\u4E0D\u53D7\u652F\u6301\u7684\u6761\u76EE\uFF1A" + (parsed.rows.length - doc.rows.length) };
+    }
     return { doc: doc.rows.length ? doc : null, damaged: null };
   } catch (err) {
     return { doc: null, damaged: String(err?.message ?? err) };
@@ -8256,7 +8338,7 @@ function bucketOf(ms, rangeMs, buckets) {
   const span = Math.max(1, Math.floor(rangeMs / buckets));
   return Math.min(buckets - 1, Math.max(0, Math.floor(ms / span)));
 }
-function summarize(rows, { space = "mcp", range = "24h", filter = "", q = "", merge = USER_SKILL_MERGE_MS, now = Date.now() } = {}) {
+function summarize(rows, { limit = 300, space = "mcp", range = "24h", filter = "", q = "", merge = USER_SKILL_MERGE_MS, now = Date.now() } = {}) {
   const rangeMs = CALL_RANGES[range] ?? CALL_RANGES["24h"];
   const since = now - rangeMs;
   const inSpace = (rows ?? []).filter((row) => row && row.space === space);
@@ -8328,7 +8410,7 @@ function summarize(rows, { space = "mcp", range = "24h", filter = "", q = "", me
       spark
     },
     rail,
-    rows: view.slice(0, 300)
+    rows: view.slice(0, Math.min(CALL_MEMORY_LIMIT, Math.max(0, limit)))
   };
 }
 var callWriteChains = /* @__PURE__ */ new Map();
@@ -9034,39 +9116,45 @@ async function apply(ctx) {
   const sourcesFile = path7.join(dir, "sources.json");
   const loadedSources = await readSourcesDocument(sourcesFile, (file, enc) => fs5.readFile(file, enc));
   let customSources = loadedSources.sources;
-  let sourcesLoadError = null;
-  if (loadedSources.damaged) {
-    const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-    const backup = `${sourcesFile}.corrupt-${stamp}`;
+  async function quarantine(file, kind, label, damaged) {
+    if (!damaged) return { error: null, blocked: false };
+    const backup = file + ".corrupt-" + (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
+    let failure;
     try {
-      await fs5.copyFile(sourcesFile, backup);
-    } catch {
+      await fs5.copyFile(file, backup, fs5.constants.COPYFILE_EXCL);
+    } catch (err) {
+      failure = redactSecrets(err.message);
     }
-    sourcesLoadError = `\u81EA\u5B9A\u4E49\u76EE\u5F55\u6E90\u6587\u4EF6\u65E0\u6CD5\u89E3\u6790\uFF08${loadedSources.damaged}\uFF09\uFF0C\u672C\u6B21\u4EE5\u7A7A\u5217\u8868\u542F\u52A8\uFF1B\u539F\u6587\u4EF6\u5DF2\u5907\u4EFD\u4E3A ${path7.basename(backup)}`;
-    log?.warn?.(`overall-mcp: ${sourcesLoadError}`);
-    emit({ kind: "sources", action: "damaged", error: loadedSources.damaged, backup: path7.basename(backup) });
+    const message = label + "\u65E0\u6CD5\u89E3\u6790\uFF08" + redactSecrets(damaged) + "\uFF09" + (failure ? "\uFF0C\u5907\u4EFD\u5931\u8D25\uFF0C\u5DF2\u7981\u6B62\u5199\u5165\u3002\u8BF7\u68C0\u67E5\u6587\u4EF6\u548C\u76EE\u5F55\u6743\u9650\u540E\u91CD\u542F DSH\u3002" + failure : "\uFF0C\u672C\u6B21\u4EE5\u7A7A\u5217\u8868\u542F\u52A8\uFF0C\u539F\u6587\u4EF6\u5DF2\u5907\u4EFD\u4E3A " + path7.basename(backup));
+    log?.warn?.("overall-mcp: " + message);
+    emit({
+      kind,
+      action: failure ? "backup-failed" : "damaged",
+      error: message,
+      ...!failure ? { backup: path7.basename(backup) } : {}
+    });
+    return { error: message, blocked: Boolean(failure) };
   }
-  async function saveSources() {
-    await writeJson(sourcesFile, sourcesDocumentOf(customSources));
+  const sourceProtection = await quarantine(sourcesFile, "sources", "\u81EA\u5B9A\u4E49\u76EE\u5F55\u6E90\u6587\u4EF6", loadedSources.damaged);
+  const sourcesLoadError = sourceProtection.error;
+  async function saveSources(next) {
+    if (sourceProtection.blocked) throw Object.assign(new Error(sourcesLoadError), { status: 409 });
+    try {
+      await writeJson(sourcesFile, sourcesDocumentOf(next));
+      customSources = next;
+    } catch (error) {
+      emit({ kind: "sources", action: "write-failed", error: redactSecrets(error.message) });
+      throw error;
+    }
   }
   const loaded = await readRegistryDocument(registryFile);
   let registry = loaded.registry;
   let writeChain = Promise.resolve();
-  let registryLoadError = null;
-  if (loaded.damaged) {
-    const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-    const backup = `${registryFile}.corrupt-${stamp}`;
-    try {
-      await fs5.copyFile(registryFile, backup);
-    } catch {
-    }
-    registryLoadError = `\u6CE8\u518C\u8868\u6587\u4EF6\u65E0\u6CD5\u89E3\u6790\uFF08${loaded.damaged}\uFF09\uFF0C\u672C\u6B21\u4EE5\u7A7A\u6CE8\u518C\u8868\u542F\u52A8\uFF1B\u539F\u6587\u4EF6\u5DF2\u5907\u4EFD\u4E3A ${path7.basename(backup)}`;
-    log?.warn?.(`overall-mcp: ${registryLoadError}`);
-    emit({ kind: "registry", action: "damaged", error: loaded.damaged, backup: path7.basename(backup) });
-  }
+  const registryProtection = await quarantine(registryFile, "registry", "\u6CE8\u518C\u8868\u6587\u4EF6", loaded.damaged);
+  const registryLoadError = registryProtection.error;
   const firstRun = registry === null && loaded.damaged === null;
   if (!registry) registry = { version: REGISTRY_VERSION, servers: [] };
-  const favorites = new Set(Array.isArray(registry.favorites) ? registry.favorites.filter((k) => typeof k === "string") : []);
+  let favorites = new Set(Array.isArray(registry.favorites) ? registry.favorites.filter((k) => typeof k === "string") : []);
   {
     const repaired = collapseDuplicateRows(registry);
     if (repaired.collapsed.length > 0) {
@@ -9119,12 +9207,21 @@ async function apply(ctx) {
   const health = /* @__PURE__ */ new Map();
   const rowFingerprint = (row) => [row?.name, row?.transport, row?.command ?? row?.url ?? "", (row?.args ?? []).join(" ")].join("");
   installSchemaGuard(ctx, log);
-  async function save() {
-    registry.version = REGISTRY_VERSION;
-    const run = writeChain.then(
-      () => writeJson(registryFile, registry),
-      () => writeJson(registryFile, registry)
-    );
+  async function save(fields = {}, patches = /* @__PURE__ */ new Map()) {
+    if (registryProtection.blocked) throw Object.assign(new Error(registryLoadError), { status: 409 });
+    const run = writeChain.then(async () => {
+      const next = { ...registry, ...fields, version: REGISTRY_VERSION };
+      const document = patches.size ? { ...next, servers: next.servers.map((row) => patches.has(row) ? { ...row, ...patches.get(row) } : row) } : next;
+      try {
+        await writeJson(registryFile, document);
+      } catch (error) {
+        emit({ kind: "registry", action: "write-failed", error: redactSecrets(error.message) });
+        throw error;
+      }
+      for (const [row, patch] of patches) Object.assign(row, patch);
+      registry = next;
+      if (fields.favorites) favorites = new Set(fields.favorites);
+    });
     writeChain = run.then(() => {
     }, () => {
     });
@@ -9568,7 +9665,7 @@ async function apply(ctx) {
   async function readSkillIndex() {
     if (skillWalk && skillIndexLoaded) return skillIndexDoc;
     const stamp = await skillIndexFileStamp();
-    if (skillIndexLoaded && !skillIndexDamaged && stamp === skillIndexKnownStamp) return skillIndexDoc;
+    if (skillIndexLoaded && (skillIndexDoc || !skillIndexDamaged) && stamp === skillIndexKnownStamp) return skillIndexDoc;
     const { doc, damaged } = await readSkillIndexDocument(skillIndexFile, (file, enc) => fs5.readFile(file, enc));
     skillIndexDoc = doc;
     skillIndexDamaged = damaged;
@@ -9584,6 +9681,14 @@ async function apply(ctx) {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
       return "missing";
+    }
+  }
+  async function skillBackupExists() {
+    try {
+      return (await fs5.stat(skillIndexFile + ".bak")).isFile();
+    } catch (error) {
+      if (error.code === "ENOENT") return false;
+      throw error;
     }
   }
   async function writeSkillIndex(doc) {
@@ -9641,6 +9746,18 @@ async function apply(ctx) {
         log?.warn?.(skillWalkWriteError);
         emit({ kind: "skill-index", action: "write-failed", phase, error: skillWalkWriteError });
       };
+      if (skillIndexDoc && (!skillIndexDoc.partial || !await skillBackupExists())) {
+        const backup = skillIndexFile + ".bak";
+        const stage = backup + "." + process.pid + ".tmp";
+        try {
+          await fs5.copyFile(skillIndexFile, stage);
+          await fs5.rename(stage, backup);
+          emit({ kind: "skill-index", action: "backup", rows: skillIndexDoc.rows.length });
+        } catch (error) {
+          reportWriteFailure("\u5907\u4EFD", error);
+          throw error;
+        }
+      }
       const walk = await walkSkillIndex({
         fetch: (url, init) => fetch(url, { ...init, headers: withGithubAuth(url, init?.headers ?? {}) }),
         cursors,
@@ -9663,7 +9780,7 @@ async function apply(ctx) {
           stop.controller.signal.addEventListener("abort", done, { once: true });
         }),
         onProgress: ({ requests, rows: rows2, source, cursors: cursors2, items }) => {
-          skillWalkProgress = { requests, rows: rows2, source };
+          skillWalkProgress = { requests, rows: rows2, source, modes };
           const stamp = Date.now();
           if (rows2 === 0 || checkpoint || stamp - lastWrite < 5e3) return;
           lastWrite = stamp;
@@ -9688,7 +9805,9 @@ async function apply(ctx) {
           });
         }
       });
+      await checkpoint;
       const rows = mergeSkillRows(skillIndexDoc?.rows ?? [], walk.rows, {
+        pruneSources: stop.reason ? [] : completedSkillSources(walk, modes),
         at: walk.at,
         maxRows: limits.maxRows
       });
@@ -9711,7 +9830,6 @@ async function apply(ctx) {
         modes,
         minStars: minStarsForWalk({ previous: skillIndexDoc, modes, slices })
       });
-      await checkpoint;
       try {
         await writeSkillIndex(doc);
         skillWalkWriteError = null;
@@ -9722,6 +9840,7 @@ async function apply(ctx) {
       emit({ kind: "skill-index", action: "finish", rows: rows.length, requests: walk.requests, partial: doc.partial });
       return doc;
     })().catch((err) => {
+      skillWalkWriteError ??= "Skill \u6536\u5F55\u5931\u8D25\uFF1A" + redactSecrets(err?.message ?? err);
       log?.warn?.(`overall-mcp: skill index walk failed: ${String(err?.message ?? err)}`);
       emit({ kind: "skill-index", action: "failed", error: String(err?.message ?? err) });
       return null;
@@ -9750,6 +9869,7 @@ async function apply(ctx) {
     marketIndexAt = now;
     const items = out.items.map((item) => ({
       ...item,
+      ...isGithubCollection(item) ? { browseRepository: true, installable: false, installNote: "\u8BF7\u5148\u67E5\u770B\u4ED3\u5E93\u4E2D\u7684\u6280\u80FD\u76EE\u5F55" } : {},
       pageUrl: skillSourcePage({ ...item, marketId: item.id }),
       iconCandidates: publisherIcons(item.homepage, item.pageUrl, item.repository)
     }));
@@ -9819,7 +9939,19 @@ async function apply(ctx) {
       paging: { mode: "index", ...page, rows: index.rows.length }
     };
   }
-  async function installMarketSkill(id, { root = "plugin" } = {}) {
+  function isGithubCollection(item) {
+    return item?.source === "github" && item.install?.kind === "github-dir" && item.install.dir === "" && item.id === "github:" + item.install.repo;
+  }
+  async function listRepositorySkills(id) {
+    const item = marketIndex.get(id);
+    if (!isGithubCollection(item)) throw Object.assign(new Error("\u8BF7\u5237\u65B0\u5E02\u573A\u540E\u91CD\u65B0\u9009\u62E9 GitHub \u4ED3\u5E93"), { status: 409 });
+    await refreshGithubAuth();
+    const result = await marketFor().repositorySkills(item);
+    for (const child of result.items) marketIndex.set(child.id, child);
+    emit({ kind: "skill-repository", target: result.repo, commit: result.commit, count: result.items.length });
+    return result;
+  }
+  async function installMarketSkill(id, { root = "plugin", commit } = {}) {
     let item = featuredGithubSkill(id) ?? marketIndex.get(id);
     if (!item) {
       const index = await skillIndexPayload();
@@ -9827,6 +9959,10 @@ async function apply(ctx) {
       if (item) marketIndex.set(id, item);
     }
     if (!item) return { ok: false, status: 404, error: "unknown skill id, list the market first" };
+    if (isGithubCollection(item)) return { ok: false, status: 409, error: "\u8BF7\u5148\u67E5\u770B\u4ED3\u5E93\u4E2D\u7684\u6280\u80FD\u76EE\u5F55" };
+    if (commit !== void 0 && item.install?.ref !== commit) {
+      return { ok: false, status: 409, error: "\u6280\u80FD\u76EE\u5F55\u7248\u672C\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u67E5\u770B\u4ED3\u5E93" };
+    }
     if (!item.installable) {
       return { ok: false, status: 400, error: item.installNote || "this source only publishes an index" };
     }
@@ -9873,18 +10009,16 @@ async function apply(ctx) {
     try {
       const { found, report } = await scanHost({});
       const merged = mergeIntoRegistry(registry, found);
-      registry = merged.registry;
-      recordScan(report);
-      await save();
+      await save({ ...merged.registry, scanned: scanStamp(report) });
       await writeJson(reportFile, { scannedAt: (/* @__PURE__ */ new Date()).toISOString(), report });
       log?.info?.(`first-run scan imported ${merged.added.length} servers (skipped ${merged.skipped.length})`);
     } catch (err) {
       log?.warn?.(`overall-mcp: first-run scan failed: ${String(err?.message ?? err)}`);
     }
   }
-  function recordScan(report) {
+  function scanStamp(report) {
     const { sources, unreadable } = scannedSources(report);
-    registry.scanned = { at: (/* @__PURE__ */ new Date()).toISOString(), sources, unreadable };
+    return { at: (/* @__PURE__ */ new Date()).toISOString(), sources, unreadable };
   }
   function orphanEntries() {
     return findOrphans(registry, registry.scanned);
@@ -9892,9 +10026,7 @@ async function apply(ctx) {
   async function doScanImpl() {
     const { found, report } = await scanHost({});
     const merged = mergeIntoRegistry(registry, found);
-    registry = merged.registry;
-    recordScan(report);
-    await save();
+    await save({ ...merged.registry, scanned: scanStamp(report) });
     await writeJson(reportFile, { scannedAt: (/* @__PURE__ */ new Date()).toISOString(), report });
     const changed = new Set(merged.updated);
     const wanted = [.../* @__PURE__ */ new Set([...merged.added, ...merged.updated])];
@@ -10136,11 +10268,13 @@ async function apply(ctx) {
         if (existing.configValues) entry.configValues = { ...existing.configValues };
         entry.enabled = existing.enabled;
       }
-      await disconnect(entry.name);
-      registry.servers[i] = entry;
-    } else registry.servers.push(entry);
+    }
+    const servers = [...registry.servers];
+    if (i >= 0) servers[i] = entry;
+    else servers.push(entry);
     const configBefore = configState(specOf(entry), entry);
-    await save();
+    await save({ servers });
+    if (i >= 0) await disconnect(entry.name);
     const conn = entry.enabled !== false ? await connect(entry) : { ok: true, deferred: true };
     let record = null;
     if (conn.ok !== false) {
@@ -10233,8 +10367,7 @@ async function apply(ctx) {
   }
   async function doSetEnabledImpl(name2, enabled, { slot = null, from = null } = {}) {
     const entry = resolveEntry(name2, { slot, from });
-    entry.enabled = enabled;
-    await save();
+    await save({}, /* @__PURE__ */ new Map([[entry, { enabled }]]));
     await syncFiber(name2);
     return {
       name: name2,
@@ -10250,7 +10383,8 @@ async function apply(ctx) {
   async function doConfigureImpl(name2, values, { slot = null, from = null, actor = "user" } = {}) {
     const entry = resolveEntry(name2, { slot, from });
     const before = configState(specOf(entry), entry);
-    const { changed, rejected } = applyValues(entry, values ?? {}, { actor });
+    const draft = structuredClone(entry);
+    const { changed, rejected } = applyValues(draft, values ?? {}, { actor });
     if (changed.length === 0) {
       let note = "\u6CA1\u6709\u9700\u8981\u5199\u5165\u7684\u503C\uFF08\u7A7A\u503C\u7B49\u4E8E\u6E05\u9664\uFF0C\u672A\u586B\u5199\u4EFB\u4F55\u5185\u5BB9\uFF09\u3002";
       if (rejected.length > 0) {
@@ -10266,7 +10400,12 @@ async function apply(ctx) {
         note
       };
     }
-    await save();
+    const patch = {};
+    for (const { kind } of changed) {
+      const key = kind === "config" ? "configValues" : kind === "header" ? "headers" : "env";
+      patch[key] = draft[key];
+    }
+    await save({}, /* @__PURE__ */ new Map([[entry, patch]]));
     let mount = null;
     if (entry.enabled !== false && !externallyProvided(entry)) {
       await disconnect(entry.name);
@@ -10309,8 +10448,7 @@ async function apply(ctx) {
   async function doSetSourceEnabledImpl(source, enabled) {
     const targets = registry.servers.filter((s) => (s.source ?? "manual") === source);
     if (targets.length === 0) throw new Error(`unknown source: ${source}`);
-    for (const entry of targets) entry.enabled = enabled;
-    await save();
+    await save({}, new Map(targets.map((entry) => [entry, { enabled }])));
     await mapLimited(
       [...new Set(targets.map((s) => s.name))],
       CONNECT_CONCURRENCY,
@@ -10333,8 +10471,7 @@ async function apply(ctx) {
     const external = externallyProvided(entry);
     const at = registry.servers.indexOf(entry);
     if (at < 0) throw new Error(`stale entry: ${name2}\uFF08\u6CE8\u518C\u8868\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\uFF09`);
-    registry.servers.splice(at, 1);
-    await save();
+    await save({ servers: registry.servers.filter((row) => row !== entry) });
     await syncFiber(name2);
     return {
       removed: name2,
@@ -10356,8 +10493,7 @@ async function apply(ctx) {
       source: s.source,
       version: parsePackageInvocation(s)?.version ?? null
     }));
-    registry.servers = registry.servers.filter((s) => !gone.has(s));
-    await save();
+    await save({ servers: registry.servers.filter((row) => !gone.has(row)) });
     log?.info?.(`overall-mcp: forgot ${removed.length} orphaned ${removed.length === 1 ? "entry" : "entries"} (${names.join(", ")})`);
     emit({ kind: "registry", action: "forget-orphans", count: removed.length, names });
     return { removed, count: removed.length, ...await serversPayload() };
@@ -10466,40 +10602,44 @@ async function apply(ctx) {
     }
     if (healedAuth > 0) log?.info?.(`overall-mcp: refreshed the authorization requirement of ${healedAuth} row(s)`);
     return serialized(async () => {
+      const patches = /* @__PURE__ */ new Map();
       result.entries.forEach((check, i) => {
         const entry = rows[i];
         if (!entry || !registry.servers.includes(entry)) return;
-        entry.updateCheck = check.detectable ? { at: (/* @__PURE__ */ new Date()).toISOString(), current: check.current, latest: check.latest, updateAvailable: check.updateAvailable, error: check.error } : { at: (/* @__PURE__ */ new Date()).toISOString(), detectable: false, reason: check.reason };
+        const updateCheck = check.detectable ? { at: (/* @__PURE__ */ new Date()).toISOString(), current: check.current, latest: check.latest, updateAvailable: check.updateAvailable, error: check.error } : { at: (/* @__PURE__ */ new Date()).toISOString(), detectable: false, reason: check.reason };
+        if (checkDescribesEntry(entry, updateCheck)) patches.set(entry, { updateCheck });
       });
-      await save();
+      await save({}, patches);
       return { ...result, ...await serversPayload() };
     })();
   }
   async function doUpdateImpl(name2, { slot = null, from = null } = {}) {
     const entry = resolveEntry(name2, { slot, from });
+    const patch = {};
     if (!Array.isArray(entry.config?.fields) || entry.config.fields.length === 0) {
       const spec = specOf(entry);
-      if (spec) entry.config = { ...entry.config ?? {}, ...spec };
+      if (spec) patch.config = { ...entry.config ?? {}, ...spec };
     }
     const check = await checkEntryUpdate(entry);
-    if (!check.detectable) throw new Error(`${name2} is not launched through a package runner; update it manually`);
+    if (!check.detectable) throw Object.assign(new Error(check.pkg ? check.reason : name2 + " is not launched through a package runner; update it manually"), { status: 400 });
     if (check.error) throw new Error(`version lookup failed for ${check.pkg}: ${check.error}`);
     if (!check.updateAvailable) {
-      entry.updateCheck = { at: (/* @__PURE__ */ new Date()).toISOString(), current: check.current, latest: check.latest, updateAvailable: false };
-      await save();
+      patch.updateCheck = { at: (/* @__PURE__ */ new Date()).toISOString(), current: check.current, latest: check.latest, updateAvailable: false };
+      await save({}, /* @__PURE__ */ new Map([[entry, patch]]));
       return { name: name2, updated: false, package: check.pkg, version: check.latest, reason: check.unpinned ? "unpinned runner always resolves to the newest release" : "already up to date" };
     }
     const previous = check.current;
-    entry.args = pinArgs(entry, check.latest);
-    entry.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    entry.updateCheck = { at: (/* @__PURE__ */ new Date()).toISOString(), current: check.latest, latest: check.latest, updateAvailable: false };
-    await save();
+    patch.args = pinArgs(entry, check.latest);
+    patch.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    patch.updateCheck = { at: patch.updatedAt, current: check.latest, latest: check.latest, updateAvailable: false };
+    await save({}, /* @__PURE__ */ new Map([[entry, patch]]));
     const mounted = fibers.has(name2);
     const restart = entry.enabled !== false && mounted && Boolean(entry.serverName);
     if (restart) await disconnect(name2);
     const conn = entry.enabled === false || mounted && !restart ? { ok: true, deferred: true } : await connect(entry);
     log?.info?.(`overall-mcp: updated ${name2} from ${previous} to ${check.latest}`);
-    return { name: name2, updated: true, package: check.pkg, from: previous, to: check.latest, reconnected: restart && conn.ok && !conn.skipped, connect: conn };
+    if (!conn.ok) emit({ kind: "update", target: name2, action: "reconnect-failed", to: check.latest, error: conn.error });
+    return { name: name2, updated: true, package: check.pkg, from: previous, to: check.latest, reconnected: restart && conn.ok && !conn.skipped && !conn.starting, connect: conn };
   }
   const catalogCache = createCatalogCache();
   const CATALOG_QUERY_MAX = 200;
@@ -10986,12 +11126,10 @@ async function apply(ctx) {
     if (typeof key !== "string" || !key.trim()) throw new Error("key required");
     if (on !== void 0 && typeof on !== "boolean") throw new Error("on must be a boolean when given");
     const normalized = key.trim().slice(0, 200);
-    if (on === true) favorites.add(normalized);
-    else if (on === false) favorites.delete(normalized);
-    else if (favorites.has(normalized)) favorites.delete(normalized);
-    else favorites.add(normalized);
-    registry.favorites = [...favorites].sort();
-    await save();
+    const next = new Set(favorites);
+    if (on ?? !next.has(normalized)) next.add(normalized);
+    else next.delete(normalized);
+    await save({ favorites: [...next].sort() });
     return { key: normalized, favorite: favorites.has(normalized), favorites: registry.favorites };
   }
   async function statusPayload() {
@@ -11154,21 +11292,19 @@ async function apply(ctx) {
     const issueUrl = buildIssueUrl({ repo, row: {} });
     return issueUrl ? { repo, url: issueUrl } : null;
   }
-  async function doAddSource({ url, label } = {}) {
+  async function doAddSourceImpl({ url, label } = {}) {
     const next = addSourceTo({ version: 1, sources: customSources }, { url, label });
-    customSources = next.doc.sources;
-    await saveSources();
+    await saveSources(next.doc.sources);
     catalogCache.forgetSourceId(next.source.id);
     log?.info?.(`overall-mcp: custom source added \u2014 ${next.source.label} (${next.source.url})`);
     emit({ kind: "source-config", action: "add", id: next.source.id, url: next.source.url, label: next.source.label });
     return { source: next.source, ...sourcesPayload() };
   }
-  async function doRemoveSource({ id } = {}) {
+  async function doRemoveSourceImpl({ id } = {}) {
     if (typeof id !== "string" || !id.trim()) throw new Error("id required");
     const { doc, removed } = removeSourceFrom({ version: 1, sources: customSources }, id.trim());
     if (!removed) throw new Error(`unknown source: ${id.trim()}`);
-    customSources = doc.sources;
-    await saveSources();
+    await saveSources(doc.sources);
     const dropped = catalogCache.forgetSourceId(removed.id);
     log?.info?.(`overall-mcp: custom source removed \u2014 ${removed.label} (${dropped} cached result(s) dropped)`);
     emit({ kind: "source-config", action: "remove", id: removed.id, url: removed.url, label: removed.label, dropped });
@@ -11285,6 +11421,8 @@ async function apply(ctx) {
       ...errors.length ? { errors } : {}
     };
   }
+  const doAddSource = serialized(doAddSourceImpl);
+  const doRemoveSource = serialized(doRemoveSourceImpl);
   const doScan = serialized(doScanImpl);
   const doInstall = serialized(doInstallImpl);
   const doSetEnabled = serialized(doSetEnabledImpl);
@@ -11642,6 +11780,7 @@ async function apply(ctx) {
           return json({ ...await skillIndexState(), stopping });
         }
         if (action === "start") {
+          if (skillIndexDamaged) throw Object.assign(new Error("\u7D22\u5F15\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u5148\u5907\u4EFD\u5E76\u4FEE\u590D\uFF1A" + skillIndexDamaged), { status: 409 });
           const before = skillWalk;
           const full = Array.isArray(body.full) ? body.full.filter((id) => typeof id === "string") : [];
           if (before && !sameWalkSelection(skillWalkProgress?.modes, full)) {
@@ -11680,11 +11819,15 @@ async function apply(ctx) {
         emit({ kind: "skill-metrics", requested: result.requested, updated: result.updated, errors: result.errors.length });
         return json(result);
       })],
+      ["/api/overall-mcp/skills/market/repository", ["POST"], guard(async (req) => {
+        const { id } = await readBody(req);
+        return json(await listRepositorySkills(id));
+      })],
       ["/api/overall-mcp/skills/market/install", ["POST"], guard(async (req) => {
         const body = await readBody(req);
         const id = typeof body?.id === "string" ? body.id : "";
         const root = typeof body?.root === "string" && body.root ? body.root : "plugin";
-        const out = await installMarketSkill(id, { root });
+        const out = await installMarketSkill(id, { root, commit: body.commit });
         return json(out, out.status ?? 200);
       })],
       // The runtime feed: read-only, one answer per query — `space` picks the
@@ -11714,6 +11857,7 @@ async function apply(ctx) {
         await callStore.refresh();
         return json({
           ...summarize(callStore.rows, {
+            limit: url.searchParams.get("scope") === "retained" ? CALL_MEMORY_LIMIT : 300,
             space,
             range,
             filter: url.searchParams.get("filter") ?? "",
@@ -12101,6 +12245,7 @@ async function apply(ctx) {
     }
     fibers.clear();
     starting.clear();
+    await skillWalk;
     setEventSink(null);
     await Promise.all([callStore.flush(), flushEvents(eventsFile)]);
   }, "overall-mcp.cleanup");

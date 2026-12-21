@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { createSkillMarket, SKILL_MARKET_SOURCES, SKILL_MARKET_LABELS } from '../lib/skill-market.js';
+import { githubSkillDirectories, createSkillMarket, SKILL_MARKET_SOURCES, SKILL_MARKET_LABELS } from '../lib/skill-market.js';
 
 /** The smallest ZIP that the reader will accept: one stored `SKILL.md`. */
 function skillZip(entries) {
@@ -685,4 +685,11 @@ test('Skill statistics reject a mismatched publisher and isolate obsolete quota 
   assert.equal(fresh.items[repo.id].stars, 200);
   assert.deepEqual(fresh.errors, []);
   assert.equal(calls, 3);
+});
+
+test('GitHub collection discovery keeps real manifest directories and rejects ambiguous names', () => {
+  assert.deepEqual(githubSkillDirectories(['README.md', 'skills/a/skill.md', 'skills/b/SKILL.md', 'docs/SKILL.md.txt']), ['skills/a', 'skills/b']);
+  assert.deepEqual(githubSkillDirectories(['SKILL.md', 'lib/code.js']), ['']);
+  assert.deepEqual(githubSkillDirectories(['src/README.md']), []);
+  assert.throws(() => githubSkillDirectories(['a/SKILL.md', 'a/skill.md']), /多个/);
 });

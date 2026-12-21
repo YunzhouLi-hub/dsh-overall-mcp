@@ -181,3 +181,14 @@ test('checkAllUpdates counts failed lookups apart from up-to-date ones', async (
   assert.equal(r.entries.find((e) => e.name === 'off').error, 'offline');
   assert.equal(r.entries.find((e) => e.name === 'ok').latest, '1.0.0');
 });
+
+test('runner selectors preserve Python syntax and do not repin tags or ranges', async () => {
+  const python = { transport: 'stdio', command: 'uvx', args: ['--from', 'mcp-server-git==2025.1.1', 'git'] };
+  assert.equal(parsePackageInvocation(python).version, '2025.1.1');
+  assert.deepEqual(pinArgs(python, '2026.2.0'), ['--from', 'mcp-server-git==2026.2.0', 'git']);
+  for (const version of ['beta', '^1.0.0', '~2.0.0', '1.x', 'latest']) {
+    const entry = { transport: 'stdio', command: 'npx', args: ['server@' + version] };
+    assert.equal(checkDescribesEntry(entry, { current: version, updateAvailable: true }), false);
+    if (version !== 'latest') assert.equal((await checkEntryUpdate(entry)).detectable, false);
+  }
+});

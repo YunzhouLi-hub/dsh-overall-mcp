@@ -7,7 +7,7 @@
 <p align="center">中文 | <a href="README.md">English</a></p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.0.12-4d6bfe" alt="version 1.0.12"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.0.13-4d6bfe" alt="version 1.0.13"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -92,6 +92,8 @@ dsh plugin --profile desktop add "github:YunzhouLi-hub/dsh-overall-mcp#main"
 MCP 和 Skill 页面分别提供「检查 MCP 更新」与「检查 Skill 更新」。Skill 检查逐份核对已安装的市场技能。GitHub 技能安装时会记录实际下载的提交，缺少可核对凭据的旧安装会说明跳过原因。右上角「插件操作」里的「检查插件更新」只检查插件本身，GitHub 安装和官方安装包都会查询正式 Release。
 
 **Skill 在会话启动时由宿主加载。** 新增或移除后需重启 DSH，并在新会话中使用；已注册列表不表示当前会话已经加载，也没有 Skill 启用开关。
+
+GitHub 仓库条目可点击「查看技能」，选择包含 SKILL.md 的目录后安装。安装使用查看目录时的提交。收录中断会保留已有条目，重新收录前的索引备份位于同一目录的 skills-index.json.bak。
 
 ## 本地索引与网络
 

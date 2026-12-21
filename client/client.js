@@ -59,7 +59,7 @@ window.__ModuleLoader__.load({
 		// probe also checks CHANGELOG.md's newest section is this version, since
 		// a release note that stops at an older build tells a reader what
 		// changed in code they are not running.
-		const CLIENT_VERSION = "1.0.12";
+		const CLIENT_VERSION = "1.0.13";
 		// Where 「点个 star」 points. A constant, not a config: it is this
 		// plugin's own repository, and a panel that could be pointed at another
 		// repository would be asking for a star it does not deserve.
@@ -3566,12 +3566,46 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		 * The same card shape as the installed list on purpose: the two pages are
 		 * the same list of things, and the reader already learned to read it.
 		 */
+		function repositoryButton(item, onInstall, busy) {
+			return createElement("button", { key: "repository", type: "button", className: "omkt-btn omkt-btn-outline",
+				style: styles.outlineBtn, disabled: busy, onClick: () => onInstall(item) }, busy ? "读取中…" : "查看技能");
+		}
+
+		function RepositoryDialog({ data, installed, busy, onChoose, onClose }) {
+			const dialog = useRef(null);
+			const [query, setQuery] = useState("");
+			useEffect(() => {
+				const node = dialog.current;
+				node.showModal();
+				return () => node.close();
+			}, []);
+			const rows = data.items.filter(item => item.id.toLowerCase().includes(query.trim().toLowerCase()));
+			return createElement("dialog", { ref: dialog, "aria-label": "选择仓库技能", onCancel: onClose,
+				style: { ...styles.dialogBox, color: T.text, padding: 18, width: "min(640px, 90vw)", maxHeight: "80vh", overflow: "auto" } }, [
+				createElement("div", { key: "head", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 } }, [
+					createElement("strong", { key: "title", style: { overflowWrap: "anywhere" } }, data.repo + " · " + data.items.length + " 个技能"),
+					createElement("button", { key: "close", type: "button", style: styles.textBtn, onClick: onClose }, "关闭"),
+				]),
+				createElement("p", { key: "commit", style: styles.hint }, "安装版本 " + data.commit.slice(0, 8) + " · 点击目录可在 GitHub 查看文件"),
+				createElement("input", { key: "search", className: "omkt-input", type: "search", "aria-label": "筛选技能目录", placeholder: "筛选技能目录", value: query, onChange: e => setQuery(e.target.value) }),
+				!rows.length ? createElement("p", { key: "no-results" }, data.items.length ? "没有匹配的技能目录" : "此仓库中未找到 SKILL.md") : null,
+				...rows.map(item => createElement("div", { key: item.id, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, borderBottom: "1px solid " + T.line, padding: "12px 0" } }, [
+					skillSourceLink({ item, name: item.install.dir || "根目录（安装整个仓库）", style: { overflowWrap: "anywhere" } }),
+					installed.includes(item.id) ? createElement("span", { key: "installed", style: styles.smBadge }, "已安装")
+						: createElement("button", { key: "choose", type: "button", className: "omkt-primary", style: styles.smallPrimary, disabled: busy,
+							onClick: () => onChoose(item, data.commit) }, "安装"),
+				])),
+			]);
+		}
+
 		function SkillMarketCard({ item, installed, installing, onInstall }) {
 			const name = item.title ?? item.name ?? "未命名";
 			const downloads = typeof item.downloads === "number" ? item.downloads : NaN;
 			const stars = typeof item.stars === "number" ? item.stars : NaN;
 			const installable = item.installable !== false;
-			const action = installed
+			const action = item.browseRepository
+				? repositoryButton(item, onInstall, installing)
+				: installed
 				? createElement("span", { key: "i", style: styles.smBadge }, "已安装")
 				: !installable
 					? createElement("button", {
@@ -3752,7 +3786,8 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                                 : skillSourceLabel(item.source),
                         ]),
                     ]),
-                    installed ? createElement("span", { key: "installed", style: styles.smBadge }, "已安装")
+                    item.browseRepository ? repositoryButton(item, onInstall, installing)
+                        : installed ? createElement("span", { key: "installed", style: styles.smBadge }, "已安装")
                         : item.installable === false ? createElement("span", { key: "index", style: styles.smN, title: item.installNote }, "只提供索引")
                             : createElement("button", { key: "install", type: "button", className: "omkt-primary", style: styles.smallPrimary, disabled: installing, onClick: () => onInstall(item) }, installing ? "安装中…" : "安装"),
                 ]),
@@ -3872,7 +3907,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 						onClick: () => onWalk && onWalk(walk ? "stop" : "start"),
 					}, walk ? "停止收录" : "收录到本机"),
 					createElement("span", { key: "t" }, walk
-						? "正在收录：已收 " + compactCount(Number(walk.rows) || 0) + " 行 · 第 " + (Number(walk.requests) || 0) + " 次请求（点「刷新」看最新）"
+						? "正在收录：已收 " + compactCount(Number(walk.rows) || 0) + " 行 · 第 " + (Number(walk.requests) || 0) + " 次请求"
 						: index
 							? "本地已收录 " + compactCount(Number(index.rows) || 0) + " 行"
 								+ (index.at ? " · " + String(index.at).slice(0, 16).replace("T", " ") : "")
@@ -4226,12 +4261,12 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
                         ]),
                 isMcp && selected ? createElement(CallDetail, { key: "detail", row: selected, onClose: () => selectRow(selected), onDiagnostics }) : null,
                 isMcp && shown.length ? createElement("div", { key: "footer", style: { ...styles.toolbar, justifyContent: "space-between", borderTop: `1px solid ${T.line2}`, padding: "7px 14px", fontSize: 14, color: T.text3 } }, [
-                    createElement("span", { key: "note" }, `显示 ${visible.length} 条 · 共 ${shown.length} 条 · ${rangeLabel}${rows.length >= 300 ? " · 最近 300 条范围内" : ""}`),
+                    createElement("span", { key: "note" }, `显示 ${visible.length} 条 · 共 ${shown.length} 条 · ${rangeLabel}${data?.stats?.shown > rows.length ? " · 仅最近 " + rows.length + " 条" : ""}`),
                     visible.length < shown.length ? createElement("button", { key: "more", type: "button", style: { ...styles.textBtn, color: T.brand }, onClick: () => onView({ limit: view.limit + 5 }) }, "加载更多") : null,
                 ]) : null,
             ]),
         ]),
-        !isMcp && shown.length ? createElement(PageFooter, { key: "pager", page, pageCount, onPage: next => onView({ page: next, id: null }), note: `显示 ${page * 6 + 1}–${page * 6 + visible.length} 条 · 共 ${shown.length} 条${rows.length >= 300 ? " · 最近 300 条范围内" : ""}` }) : null,
+        !isMcp && shown.length ? createElement(PageFooter, { key: "pager", page, pageCount, onPage: next => onView({ page: next, id: null }), note: `显示 ${page * 6 + 1}–${page * 6 + visible.length} 条 · 共 ${shown.length} 条${data?.stats?.shown > rows.length ? " · 仅最近 " + rows.length + " 条" : ""}` }) : null,
     ]);
 }
 
@@ -4688,6 +4723,7 @@ function Section({ close }) {
 		const [skillMarketPage, setSkillMarketPage] = useState(0);
 		const [skillMarketPageSize, setSkillMarketPageSize] = useState(20);
 			const [skillMarketInstalling, setSkillMarketInstalling] = useState("");
+			const [repository, setRepository] = useState(null);
 			const skillsRequest = useRef(0);
             const skillMarketInstalled = useMemo(() => skills?.installedMarketIds ?? (skills?.skills ?? []).map(row => row.marketId).filter(Boolean), [skills]);
 			const [skillWalkBusy, setSkillWalkBusy] = useState(false);
@@ -4847,28 +4883,46 @@ function Section({ close }) {
 				}
 			}
 
-			/**
-			 * Start or stop the local index walk.
-			 *
-			 * The walk runs in the host and can last minutes, so this only sends
-			 * the verb and then re-reads. Progress comes back with the next market
-			 * payload (`walk`) and the next `/status` (`skillIndex`), not from a
-			 * timer here — a timer would keep asking even when a page is idle.
-			 */
+			const walkActive = Boolean(skillMarket?.walk || hostStatus?.skillIndex?.walking);
+			function showWalkState(state) {
+				if (typeof state?.walking !== "boolean") throw new Error("收录进度响应无效");
+				setHostStatus(prev => ({ ...prev, skillIndex: state }));
+				setSkillMarket(prev => prev && ({ ...prev, walk: state.walking ? state.progress : null, walkWriteError: state.writeError }));
+			}
+			useEffect(() => {
+				if (!walkActive || skillWalkBusy || tab !== "skillmarket") return;
+				let closed = false;
+				let timer;
+				const poll = async () => {
+					try {
+						const state = await api("/skills/market/walk", { method: "GET", timeoutMs: 15000 });
+						if (closed) return;
+						showWalkState(state);
+						if (!state.walking) {
+							if (!state.writeError) await loadSkillMarket({});
+							return;
+						}
+					} catch (err) {
+						if (closed) return;
+						setSkillMarketError("读取收录进度失败：" + err.message);
+					}
+					if (!closed) timer = setTimeout(poll, 3000);
+				};
+				timer = setTimeout(poll, 3000);
+				return () => { closed = true; clearTimeout(timer); };
+			}, [walkActive, skillWalkBusy, tab]);
+
 			async function skillIndexAction(action, full) {
 				setSkillWalkBusy(true);
 				setSkillMarketError("");
 				try {
-					await api("/skills/market/walk", {
+					const state = await api("/skills/market/walk", {
 						method: "POST",
-						// `full` is the whole selection, not a diff: a source left out
-						// keeps its slice, so the body always says what "收录" means
-						// this time.
 						body: JSON.stringify({ action, full: Array.isArray(full) ? full : skillFullSel }),
 						timeoutMs: 15000,
 					});
-					await loadStatus();
-					await loadSkillMarket({ refresh: true });
+					showWalkState(state);
+					if (!state.walking && !state.writeError) await loadSkillMarket({});
 				} catch (err) {
 					setSkillMarketError(String(err.message || err));
 				} finally {
@@ -4898,14 +4952,23 @@ function Section({ close }) {
 			 * Only the id travels: the host looks the row up in its own index, so a
 			 * crafted body cannot name a different download or a different target.
 			 */
-			async function doInstallMarket(item) {
+			async function doInstallMarket(item, commit) {
 				if (!item || skillMarketInstalling) return;
 				setSkillMarketInstalling(item.id);
 				setSkillNote("");
 				try {
+					if (item.browseRepository) {
+						const data = await api("/skills/market/repository", {
+							method: "POST", body: JSON.stringify({ id: item.id }), timeoutMs: 65000,
+						});
+						if (!Array.isArray(data.items) || !/^[a-f0-9]{40}$/i.test(data.commit)) throw new Error("仓库目录响应无效");
+						setRepository(data);
+						return;
+					}
+					setRepository(null);
 					const out = await api("/skills/market/install", {
 						method: "POST",
-						body: JSON.stringify({ id: item.id, root: "plugin" }),
+						body: JSON.stringify({ id: item.id, root: "plugin", commit }), timeoutMs: 300000,
 					});
 					if (out?.ok) {
 						setSkillNote(`已安装到 ${out.dir ?? ""}（${out.files ?? 0} 个文件）· 重启 DSH 后可用`);
@@ -5574,7 +5637,7 @@ function Section({ close }) {
 				const asked = options ?? {};
 				const spaceNow = asked.space ?? space;
 				const rangeNow = asked.range ?? callRange;
-				const params = new URLSearchParams({ space: spaceNow, range: rangeNow });
+				const params = new URLSearchParams({ space: spaceNow, range: rangeNow, scope: "retained" });
 				const filterNow = asked.filter ?? callFilter;
 				const qNow = asked.q ?? callQuery;
 				// A reading rule, so the panel chooses it and the host folds on read.
@@ -6043,7 +6106,7 @@ function Section({ close }) {
 					startedAt: Date.now(), current: list[0].name, items,
 				});
 				setJobsOpen(list.length > 1);
-				let updated = 0; let skipped = 0; let failed = 0;
+				let updated = 0; let skipped = 0; let failed = 0; let reconnectFailed = 0; let connecting = 0;
 				for (let i = 0; i < list.length; i += 1) {
 					const row = list[i];
 					setUpdateJobs((prev) => (prev ? {
@@ -6061,7 +6124,11 @@ function Section({ close }) {
 							timeoutMs: 300000,
 							body: JSON.stringify({ name: row.name, from: row.from, slot: row.slot }),
 						});
-						if (result.updated) {
+						if (result.updated && result.connect?.ok === false) {
+							reconnectFailed += 1;
+							settled = { status: "failed", message: "版本已更新到 " + result.to + "，连接失败：" + result.connect.error };
+						} else if (result.updated) {
+							if (result.connect?.starting) connecting += 1;
 							updated += 1;
 							settled = {
 								status: "updated",
@@ -6070,7 +6137,7 @@ function Section({ close }) {
 								// that version, so a newer release supersedes the
 								// answer instead of being hidden by it.
 								answer: result.to,
-								message: `${result.from} → ${result.to}${result.reconnected ? "（已重连）" : ""}`,
+								message: `${result.from} → ${result.to}${result.connect?.starting ? "（连接中）" : result.connect?.deferred ? "（暂未挂载）" : result.connect?.skipped ? "（由其他挂载提供）" : result.reconnected ? "（已重连）" : ""}`,
 							};
 						} else {
 							skipped += 1;
@@ -6102,6 +6169,8 @@ function Section({ close }) {
 					: prev));
 				try { await refresh(); } catch (err) { setError(String(err.message || err)); }
 				const parts = [`${updated} 台已更新`];
+				if (connecting) parts.push(connecting + " 台仍在连接");
+				if (reconnectFailed) parts.push(reconnectFailed + " 台版本已更新但连接失败，请检查连接配置");
 				if (skipped) parts.push(`${skipped} 台无需更新`);
 				if (failed) parts.push(`${failed} 台失败`);
 				const who = list.length === 1 ? list[0].name : `${list.length} 台服务器`;
@@ -6109,7 +6178,7 @@ function Section({ close }) {
 				// One failure in a batch is still an error even when the rest
 				// worked: the reader has to act on that one, and a success toast
 				// would bury it.
-				if (failed) setError(summary); else setMessage(summary);
+				if (failed || reconnectFailed) setError(summary); else setMessage(summary);
 				updateRunRef.current = false;
 				setBusy(false);
 			};
@@ -6682,7 +6751,7 @@ function Section({ close }) {
                         disabled: Boolean(updateChecks[space]?.pending || (space === "mcp" && busy)), onClick: () => checkUpdateScope(space),
                     }, [createElement(UiIcon, { key: "icon", name: "refresh", size: 16 }),
                         createElement("span", { key: "label" }, space === "skill" ? "检查 Skill 更新" : "检查 MCP 更新")]),
-                    createElement("button", { key: "directory", type: "button", "aria-label": "管理目录源", title: "管理目录源", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, minHeight: 34, flexShrink: 0, whiteSpace: "nowrap" }, onClick: () => { switchSpace("mcp"); setTab("market"); setCatalogDetailsOpen(true); setSourcesOpen(true); } }, [createElement(UiIcon, { key: "icon", name: "layers", size: 17 }), createElement("span", { key: "label", className: "omkt-directory-label" }, "管理目录源")]),
+                    space === "mcp" && createElement("button", { key: "directory", type: "button", "aria-label": "管理目录源", title: "管理目录源", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, minHeight: 34, flexShrink: 0, whiteSpace: "nowrap" }, onClick: () => { switchSpace("mcp"); setTab("market"); setCatalogDetailsOpen(true); setSourcesOpen(true); } }, [createElement(UiIcon, { key: "icon", name: "layers", size: 17 }), createElement("span", { key: "label", className: "omkt-directory-label" }, "管理目录源")]),
                 ]),
                 createElement(UpdateCheckStatus, { key: "resource-check", scope: space, state: updateChecks[space] }),
 
@@ -6720,7 +6789,7 @@ function Section({ close }) {
                         onView: patch => setCallView(previous => ({ ...previous, ...patch })),
                         onDiagnostics: () => { if (!logOpen) toggleLog(); },
                         onRetryStorage: async () => {
-                            try { await api("/calls/retry", { method: "POST" }); await loadCalls({}); }
+                            try { await api("/calls/retry", { method: "POST" }); await loadCalls({ q: "" }); }
                             catch (err) { setCallsError(String(err.message || err)); }
                         },
 					}),
@@ -6735,6 +6804,8 @@ function Section({ close }) {
                     skillMarket?.walkWriteError ? createElement("div", { key: "walk-write-error", role: "alert", style: styles.error }, skillMarket.walkWriteError) : null,
 					skillNote ? createElement("div", { key: "note", style: styles.message }, skillNote) : null,
                     skillMetricNote ? createElement("div", { key: "metrics-note", role: "status", style: styles.hint }, skillMetricNote) : null,
+					repository ? createElement(RepositoryDialog, { key: "repository", data: repository, installed: skillMarketInstalled,
+						busy: Boolean(skillMarketInstalling), onChoose: doInstallMarket, onClose: () => setRepository(null) }) : null,
 					createElement(SkillMarket, {
 						key: "market", sort: skillMarketSort, onSort: (next) => {
 							setSkillMarketSort(next);
