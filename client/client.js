@@ -59,7 +59,7 @@ window.__ModuleLoader__.load({
 		// probe also checks CHANGELOG.md's newest section is this version, since
 		// a release note that stops at an older build tells a reader what
 		// changed in code they are not running.
-		const CLIENT_VERSION = "1.0.13";
+		const CLIENT_VERSION = "1.0.14";
 		// Where 「点个 star」 points. A constant, not a config: it is this
 		// plugin's own repository, and a panel that could be pointed at another
 		// repository would be asking for a star it does not deserve.
@@ -3395,6 +3395,8 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                         : report.hint || "当前安装方式没有可核对的发布版本";
                 return createElement("div", { role: report.reason === "lookup-failed" ? "alert" : "status", style: styles.message }, [
                     message,
+                    report.updateAvailable && report.manual && report.hint
+                        ? createElement("div", { key: "manual-reason" }, report.hint) : null,
                     report.updateAvailable
                         ? skillSourceLink({ item: { pageUrl: report.releaseUrl }, name: `查看 v${report.latest} 的更新说明`, key: "release" }) : null,
                 ]);
@@ -5922,17 +5924,25 @@ function Section({ close }) {
 
             async function doSelfUpdate() {
                 if (actionRef.current || updateRunRef.current || checkingUpdates.current.has("plugin") || updateChecks.plugin?.restartRequired) return;
+                actionRef.current = true;
+                setBusy(true); setError(""); setMessage("");
                 checkingUpdates.current.add("plugin");
                 setUpdateChecks(previous => ({ ...previous, plugin: { ...previous.plugin, installing: true } }));
                 try {
-                    await run(async () => {
-                        const body = await api("/self-update", { method: "POST", timeoutMs: 600000,
-                            body: JSON.stringify({ version: selfUpdate?.latest }) });
-                        if (body.ok) setUpdateChecks(previous => ({ ...previous, plugin: { restartRequired: body.restartRequired === true } }));
-                        return body;
-                    }, r => r.ok ? `已将 dsh-overall-mcp 更新到 v${r.to}${r.restartRequired ? "（重启 DSH 后生效）" : ""}`
-                        : [r.hint, r.command].filter(Boolean).join("：") || "插件自更新未执行");
+                    const body = await api("/self-update", { method: "POST", timeoutMs: 600000,
+                        body: JSON.stringify({ version: selfUpdate?.latest }) });
+                    if (body.ok) {
+                        setUpdateChecks(previous => ({ ...previous, plugin: body.restartRequired === true
+                            ? { restartRequired: true } : null }));
+                        setMessage(`已将 dsh-overall-mcp 更新到 v${body.to}${body.restartRequired ? "（重启 DSH 后生效）" : ""}`);
+                    } else {
+                        setError([body.hint, body.command].filter(Boolean).join("：") || "插件更新失败");
+                    }
+                } catch (err) {
+                    setError(String(err.message || err));
                 } finally {
+                    actionRef.current = false;
+                    setBusy(false);
                     checkingUpdates.current.delete("plugin");
                     setUpdateChecks(previous => previous.plugin?.installing
                         ? { ...previous, plugin: { ...previous.plugin, installing: false } } : previous);

@@ -6,11 +6,11 @@ import { readFileSync as readReleaseFile } from "node:fs";
   const manifestUrl = new URL("./package.json", import.meta.url);
   try {
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
-    if (manifest.version !== "1.0.13") throw new Error("package.json version does not match the host");
+    if (manifest.version !== "1.0.14") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "b2b96c2ab2c6831875edb91168c43cbc5e80ace5b13290d7f51c67e316a29dbc") throw new Error("client/client.js does not match the host");
+    if (digest !== "d6c461b0ba9ca2d261ca5b95ba3c4c304261ea299bb4b6901719818904696e97") throw new Error("client/client.js does not match the host");
   } catch (cause) {
-    throw new Error("dsh-overall-mcp 1.0.13: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
+    throw new Error("dsh-overall-mcp 1.0.14: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
 }
 
@@ -4870,7 +4870,11 @@ async function latestGitHubRelease(fetchImpl) {
   const body = await res.json();
   const latest = publishedVersion(body?.tag_name);
   if (!latest || body.draft === true || body.prerelease === true) throw new Error("GitHub \u672A\u8FD4\u56DE\u6709\u6548\u7684\u6B63\u5F0F\u7248\u672C");
-  return { latest, tag: body.tag_name };
+  const assetName = `${PACKAGE_NAME}-${latest}.tgz`;
+  const assetUrl = `https://github.com/${PUBLIC_REPOSITORY}/releases/download/${encodeURIComponent(body.tag_name)}/${assetName}`;
+  const assets = Array.isArray(body.assets) ? body.assets : [];
+  const asset = assets.find((row) => row.name === assetName && row.state === "uploaded" && row.browser_download_url === assetUrl);
+  return { latest, tag: body.tag_name, archiveUrl: asset ? assetUrl : null };
 }
 async function releaseCommit(tag, fetchImpl) {
   const response = await fetchImpl(`${GITHUB_API}/commits/${encodeURIComponent(tag)}`, {
@@ -4956,15 +4960,17 @@ async function checkSelfUpdate({
     };
   }
   const managedGit = git && /#[a-f0-9]{40}$/i.test(spec.trim()) && typeof pluginManager?.updateBundle === "function";
-  const key = `${self.name}@${self.version}:${spec}:${managedGit}`;
+  const managedArchive = (git || archive) && typeof pluginManager?.installBundle === "function";
+  const key = `${self.name}@${self.version}:${spec}:${managedGit}:${managedArchive}`;
   if (!force && cache && cacheMs > 0 && cache.key === key && Date.now() - cache.at < cacheMs) {
     return { ...cache.value, cached: true };
   }
   let latest;
   let tag;
+  let archiveUrl;
   const githubRelease = git || archive;
   try {
-    if (githubRelease) ({ latest, tag } = await latestGitHubRelease(fetchImpl));
+    if (githubRelease) ({ latest, tag, archiveUrl } = await latestGitHubRelease(fetchImpl));
     else latest = await latestPackageVersion("npm", self.name, { fetchImpl });
   } catch (err) {
     const value2 = {
@@ -4980,6 +4986,7 @@ async function checkSelfUpdate({
     return value2;
   }
   const updateAvailable = compareVersions(latest, publishedVersion(self.version) ?? self.version) > 0;
+  const canInstallArchive = managedArchive && Boolean(archiveUrl);
   const value = {
     ...base,
     spec,
@@ -4988,8 +4995,12 @@ async function checkSelfUpdate({
     updateAvailable,
     reason: updateAvailable ? "newer-published" : "up-to-date",
     ...githubRelease ? {
-      manual: !managedGit,
+      manual: !managedGit && !canInstallArchive,
       ...managedGit ? { releaseTag: tag } : {},
+      ...!managedGit && canInstallArchive ? { archiveUrl } : {},
+      ...updateAvailable && !managedGit && !canInstallArchive ? {
+        hint: !managedArchive ? "\u5F53\u524D DSH \u672A\u63D0\u4F9B\u5E94\u7528\u5185\u5B89\u88C5\u63A5\u53E3\uFF0C\u8BF7\u5728\u53D1\u5E03\u9875\u83B7\u53D6\u5B89\u88C5\u5305" : "\u6B64\u6B63\u5F0F\u7248\u672C\u6CA1\u6709\u53EF\u6838\u5BF9\u7684\u63D2\u4EF6\u5B89\u88C5\u5305\uFF0C\u8BF7\u67E5\u770B\u53D1\u5E03\u8BF4\u660E"
+      } : {},
       releaseUrl: `https://github.com/${PUBLIC_REPOSITORY}/releases/tag/${encodeURIComponent(tag)}`
     } : {}
   };
@@ -5059,7 +5070,32 @@ async function updateSelf({ moduleUrl, expectedVersion, pluginManager, fetchImpl
     return { ok: false, updated: false, reason: "version-changed", latest: check.latest, hint: "\u6700\u65B0\u53D1\u5E03\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u540E\u518D\u66F4\u65B0", command: null };
   }
   if (check.manual) {
-    return { ok: false, updated: false, reason: "manual", command: null, hint: "\u8BF7\u6253\u5F00 GitHub \u53D1\u5E03\u9875\u67E5\u770B\u5B89\u88C5\u8BF4\u660E" };
+    return { ok: false, updated: false, reason: "manual", command: null, hint: check.hint };
+  }
+  if (check.archiveUrl) {
+    const result2 = await pluginManager.installBundle(check.archiveUrl, {
+      enabled: true,
+      expected: { name: check.name, version: check.latest }
+    });
+    const updated = result2?.bundle === check.name && result2.version === check.latest && result2.changed === true && (result2.application === "applied" || result2.application === "restart-required");
+    const restartRequired = updated && result2.application === "restart-required";
+    const error = result2?.error;
+    const packageFailure = result2?.packageResult;
+    const diagnostics = [
+      error?.diagnostic || error?.code,
+      result2?.stage ? `\u5B89\u88C5\u9636\u6BB5\uFF1A${result2.stage}` : null,
+      Array.isArray(error?.incompatible) && error.incompatible.length ? `\u7248\u672C\u517C\u5BB9\u6027\uFF1A${JSON.stringify(error.incompatible)}` : null,
+      packageFailure && (packageFailure.exitCode !== 0 || packageFailure.timedOut || packageFailure.unmet) ? packageFailure.output : null
+    ].filter(Boolean);
+    return {
+      ok: updated,
+      updated,
+      restartRequired,
+      from: check.version,
+      to: check.latest,
+      ...updated ? {} : { reason: error?.code ?? result2?.application ?? "invalid-manager-response" },
+      hint: updated ? restartRequired ? `\u5DF2\u5B89\u88C5 v${check.latest}\uFF0C\u91CD\u542F DSH \u540E\u751F\u6548` : `\u5DF2\u66F4\u65B0\u5230 v${check.latest}` : diagnostics.length ? diagnostics.join("\uFF1B") : "DSH \u672A\u786E\u8BA4\u63D2\u4EF6\u5B89\u88C5\u6210\u529F"
+    };
   }
   if (check.releaseTag) {
     const sha = await releaseCommit(check.releaseTag, fetchImpl);
