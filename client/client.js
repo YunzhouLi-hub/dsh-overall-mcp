@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({
 				if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error(`${path} 返回的数据结构无效，应为 JSON 对象。`);
 				if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
 				const route = path.split("?", 1)[0];
-				const lists = { "/catalog": "items", "/skills": "skills", "/skills/usage": "usage", "/skills/market": "items", "/skills/trash": "items", "/servers": "servers", "/events": "events", "/calls": "rows" };
+				const lists = { "/storage": "items", "/storage/clean": "items", "/catalog": "items", "/skills": "skills", "/skills/usage": "usage", "/skills/market": "items", "/skills/trash": "items", "/servers": "servers", "/events": "events", "/calls": "rows" };
 				if (lists[route] && !Array.isArray(body[lists[route]])) throw new Error(`${route} 返回的数据缺少有效的 ${lists[route]} 列表，请查看宿主运行日志。`);
 				if (route === "/calls" && (!Array.isArray(body.rail) || !body.stats || typeof body.stats !== "object" || Array.isArray(body.stats))) throw new Error("调用记录响应缺少有效的统计或资源列表。");
 				return body;
@@ -3597,6 +3597,109 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 				style: styles.outlineBtn, disabled: busy, onClick: () => onInstall(item) }, busy ? "读取中…" : "查看技能");
 		}
 
+        function StorageDialog({ onClose }) {
+            const modal = useRef(null);
+            const pending = useRef(false);
+            const [report, setReport] = useState(null);
+            const [ids, setIds] = useState([]);
+            const [confirming, setConfirming] = useState(false);
+            const [busy, setBusy] = useState("");
+            const [notice, setNotice] = useState("");
+            const [error, setError] = useState("");
+            const sum = rows => byteText(rows.reduce((n, row) => n + row.bytes, 0));
+            async function run(action) {
+                if (pending.current) return;
+                pending.current = true;
+                setBusy({ scan: "正在扫描…", clean: "正在清理…", cache: "正在释放…" }[action]);
+                setNotice("");
+                setError("");
+                try {
+                    if (action === "cache") {
+                        const result = await api("/storage/cache", { method: "POST", body: JSON.stringify({ confirm: true }) });
+                        if (!result.cache || !result.before) throw new Error("宿主未返回缓存状态");
+                        setReport({ ...report, cache: result.cache });
+                        setNotice("已释放 " + result.before.entries + " 项缓存及 " + result.before.indexRows + " 行内存索引");
+                        return;
+                    }
+                    setConfirming(false);
+                    setIds([]);
+                    setReport(null);
+                    if (action === "clean") {
+                        const result = await api("/storage/clean", { method: "POST", body: JSON.stringify({ confirm: true, plan: report.plan, ids }), timeoutMs: 90000 });
+                        const failed = result.items.filter(row => row.error);
+                        const done = result.items.filter(row => !row.error);
+                        setNotice("已清理 " + done.length + " 份历史备份，共 " + sum(done));
+                        if (failed.length) setError(failed.map(row => row.name + "：" + row.error).join("；"));
+                    }
+                    const next = await api("/storage", { timeoutMs: 90000 });
+                    if (!Array.isArray(next.protectedRows) || !next.cache || !next.plan) throw new Error("存储扫描结果不完整，请重新扫描");
+                    setReport(next);
+                } catch (err) {
+                    setError(previous => [previous, err.message].filter(Boolean).join("；"));
+                } finally {
+                    pending.current = false;
+                    setBusy("");
+                }
+            }
+            useEffect(() => {
+                const node = modal.current;
+                node.showModal();
+                run("scan");
+                return () => node.close();
+            }, []);
+            const rows = report?.items ?? [];
+            const chosen = rows.filter(row => ids.includes(row.id));
+            const locked = report?.walking || report?.damaged;
+            const line = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" };
+            const button = (key, title, onClick, disabled, danger) => createElement("button", {
+                key, type: "button", style: { ...styles.outlineBtn, ...(danger ? styles.dangerBtn : {}) },
+                onClick, disabled: Boolean(busy || disabled),
+            }, title);
+            const detail = (key, text) => createElement("div", { key, style: styles.dialogLine }, text);
+            const renderRow = row => createElement("label", { key: row.name, style: { display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderBottom: "1px solid " + T.line } }, [
+                row.id && !confirming ? createElement("input", { key: "select", type: "checkbox", "aria-label": "选择 " + row.name,
+                    disabled: Boolean(locked || busy), checked: ids.includes(row.id), onChange: e => setIds(e.target.checked ? [...ids, row.id] : ids.filter(id => id !== row.id)) }) : null,
+                createElement("div", { key: "label", style: { flex: 1, minWidth: 0 } }, [
+                    row.label + (row.issue ? " · " + row.issue : row.reason ? " · " + row.reason : row.id ? "" : " · 保留"),
+                    detail("name", row.name),
+                ]),
+                createElement("span", { key: "size" }, byteText(row.bytes)),
+            ]);
+            return createElement("dialog", { ref: modal, "aria-label": "存储与缓存", onCancel: e => {
+                e.preventDefault();
+                if (!pending.current) onClose();
+            }, style: { ...styles.dialogBox, padding: 20, color: T.text, width: "min(620px, 92vw)", maxHeight: "85vh", boxSizing: "border-box", gap: 14, fontSize: 14, overflowWrap: "anywhere" } }, [
+                createElement("div", { key: "head", style: line }, [
+                    createElement("strong", { key: "title", style: { fontSize: 17 } }, confirming ? "确认清理历史备份" : "存储与缓存"),
+                    button("close", "关闭", onClose),
+                ]),
+                busy || notice ? createElement("div", { key: "notice", role: "status" }, busy || notice) : null,
+                error ? createElement("div", { key: "error", role: "alert", style: styles.error }, error) : null,
+                report ? createElement("div", { key: "body", style: { overflowY: "auto", minHeight: 0, paddingRight: 4 } }, confirming ? [
+                    detail("warning", "将永久删除以下文件，无法通过回收站恢复。"),
+                    ...chosen.map(renderRow),
+                ] : [
+                    createElement("div", { key: "memory", style: line }, [
+                        createElement("strong", { key: "count" }, "内存缓存 · " + report.cache.entries + " 项"),
+                        button("cache", "释放内存缓存", () => run("cache"), report.walking || !(report.cache.entries || report.cache.indexRows)),
+                    ]),
+                    detail("memory-detail", "Skill 索引已加载 " + report.cache.indexRows + " 行。释放后按需重新加载，磁盘文件保留。"),
+                    createElement("h3", { key: "disk", style: { fontSize: 15, margin: "18px 0 4px" } }, "索引与备份"),
+                    detail("policy", "只可清理超过 " + report.retentionDays + " 天的历史备份，始终保留最新一份。"),
+                    locked ? detail("locked", report.walking ? "正在收录，结束后请重新扫描。" : "索引异常，请先修复。") : null,
+                    ...rows.map(renderRow),
+                    !rows.some(row => row.id) ? detail("empty", "暂无可清理的历史备份") : null,
+                    createElement("h3", { key: "protected", style: { fontSize: 15, margin: "16px 0 5px" } }, "Skill 恢复数据 · 保留"),
+                    ...report.protectedRows.map(row => detail(row.label, row.label + "　" + (row.issue || byteText(row.bytes)))),
+                ]) : null,
+                createElement("div", { key: "actions", style: line }, [
+                    button("scan", confirming ? "返回" : "重新扫描", () => confirming ? setConfirming(false) : run("scan")),
+                    report ? createElement("span", { key: "size" }, "已选 " + chosen.length + " 份 · " + sum(chosen)) : null,
+                    report ? button("clean", confirming ? "确认永久删除" : "清理所选", () => confirming ? run("clean") : setConfirming(true), locked || !chosen.length, confirming) : null,
+                ]),
+            ]);
+        }
+
         function SkillBatchDialog({ batch, onClose, onApply, onFinish }) {
             const modal = useRef(null);
             const running = useRef(false);
@@ -4895,6 +4998,7 @@ function Section({ close }) {
 		const [skillMarketPage, setSkillMarketPage] = useState(0);
 		const [skillMarketPageSize, setSkillMarketPageSize] = useState(20);
 			const [skillMarketInstalling, setSkillMarketInstalling] = useState("");
+			const [storageOpen, setStorageOpen] = useState(false);
 			const [skillBatch, setSkillBatch] = useState(null);
             const [trashBusy, setTrashBusy] = useState(false);
             const [installRoot, setInstallRoot] = useState("plugin");
@@ -6914,6 +7018,7 @@ function Section({ close }) {
                             createElement(ActionMenu, { key: "more", label: "插件操作" }, [
                                 createElement("button", { key: "scan", type: "button", style: styles.textBtn, disabled: busy, onClick: doScan }, "重新扫描宿主机"),
                                 createElement("button", { key: "github", type: "button", style: styles.textBtn, onClick: () => { switchSpace("mcp"); setTab("registry"); setGhAccessPinned(value => !value); } }, "GitHub 访问设置"),
+                                createElement("button", { key: "storage", type: "button", style: styles.textBtn, onClick: () => setStorageOpen(true) }, "存储与缓存"),
                                 createElement("button", { key: "hd-updates", type: "button", style: styles.textBtn,
                                     disabled: Boolean(updateChecks.plugin?.pending || updateChecks.plugin?.installing || updateChecks.plugin?.restartRequired || selfUpdate?.restartRequired),
                                     title: updateChecks.plugin?.restartRequired || selfUpdate?.restartRequired ? "重启 DSH 后可再次检查插件更新" : undefined,
@@ -7033,6 +7138,7 @@ function Section({ close }) {
                     space === "mcp" && createElement("button", { key: "directory", type: "button", "aria-label": "管理目录源", title: "管理目录源", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, minHeight: 34, flexShrink: 0, whiteSpace: "nowrap" }, onClick: () => { switchSpace("mcp"); setTab("market"); setCatalogDetailsOpen(true); setSourcesOpen(true); } }, [createElement(UiIcon, { key: "icon", name: "layers", size: 17 }), createElement("span", { key: "label", className: "omkt-directory-label" }, "管理目录源")]),
                 ]),
                 createElement(UpdateCheckStatus, { key: "resource-check", scope: space, state: updateChecks[space], onChange: openSkillChanges }),
+                storageOpen ? createElement(StorageDialog, { key: "storage", onClose: () => setStorageOpen(false) }) : null,
                 skillBatch ? createElement(SkillBatchDialog, { key: "skill-batch", batch: skillBatch, onClose: () => setSkillBatch(null),
                     onApply: applySkillItem, onFinish: finishSkillBatch }) : null,
 

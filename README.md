@@ -101,6 +101,8 @@ The registered Skill list groups copies by marketplace identity or local name an
 
 Open 回收站 to filter removed installations, review their paths and restore one or more copies. Changed contents, occupied paths and duplicate marketplace identities block restoration. Review links, special files and directories over 10,000 files or 128 MiB manually. Restart DSH after changes.
 
+Open 插件操作 → 存储与缓存 to review index, backup, rollback and trash sizes. 释放内存缓存 releases cached listings and the in-memory Skill index while preserving files and rate limits. Index collection rotates one backup and keeps it when resuming. For legacy timestamped Skill index backups older than 30 days, select files and review 清理所选 before confirming permanent deletion within five minutes. The newest copy stays protected.
+
 Choose a destination in the Skill market. Use 批量安装 to select items from the current page or 查看技能 to select multiple directories from a GitHub repository. Check the destination and sources before confirming. Stopping a batch finishes the current item and skips remaining work.
 
 Use 检查 Skill 更新 to review installed copies, skipped items and their reasons. GitHub and Anthropic updates verify the selected directory revision. ClawHub updates pin the publisher and version. SkillHub downloads are slug-only, so review those changes at the source.
