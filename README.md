@@ -7,7 +7,7 @@
 <p align="center"><a href="README.zh-CN.md">中文</a> | English</p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.0.14-4d6bfe" alt="version 1.0.14"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.1.0-4d6bfe" alt="version 1.0.13"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -95,6 +95,14 @@ Use the MCP and Skill pages to check their respective installed items. Skill che
 
 Use 查看技能 on a GitHub repository to select a directory containing SKILL.md. Installation uses the commit shown in the picker. Interrupted refreshes retain indexed entries. The local backup is skills-index.json.bak.
 
+### Batch installation, updates and rollback
+
+Choose a destination in the Skill market. Use 批量安装 to select items from the current page or 查看技能 to select multiple directories from a GitHub repository. Check the destination and sources before confirming. Stopping a batch finishes the current item and skips remaining work.
+
+Use 检查 Skill 更新 to review installed copies, skipped items and their reasons. GitHub and Anthropic updates verify the selected directory revision. ClawHub updates pin the publisher and version. SkillHub downloads are slug-only, so review those changes at the source.
+
+Updates replace the entire directory including local edits. Changes made after inspection require a new check. Each replacement retains the displaced directory in a sibling `.overall-mcp-backup-<id>` folder. The result shows the backup path. Use 回滚 Skill to restore the previous installation. Run the check again after a restart or after 30 minutes.
+
 ## Local index and network access
 
 Once collected, a Skill index supports local search, categories, sorting, and paging. **Installation still downloads files, and counter refresh still contacts providers.** Refreshing a page does not crawl the entire market. Use source management to collect the full index again when needed.
@@ -118,7 +126,7 @@ Plugin data lives in `$DSH_HOME/overall-mcp/`, defaulting to `~/.dsh/overall-mcp
 | `events.ndjson` | Operation and source-request diagnostics. |
 | `skills-trash/` | Recovery directory for removed Skills. |
 
-The plugin reads existing host MCP configurations without rewriting those files. New Skills go into `$DSH_HOME/skills/<name>/`, with the exact path shown after installation. Removing a Skill moves it into the plugin's recovery directory.
+The plugin reads existing host MCP configurations without rewriting those files. New Skills default to `$DSH_HOME/skills/<name>/`, with the exact path shown after installation. Removing a Skill moves it into the plugin's recovery directory.
 
 ## Development and verification
 

@@ -2164,7 +2164,10 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   assert.ok(walk(marketBody).some(n=>String(n.props?.title).includes('anthropics/skills · v1.9.4')), 'official card retains full source/version metadata');
   // The spotlight card keeps the prototype's tighter `↓ N · ★ N · vX` foot.
   assert.match(marketText, /精选技能[\s\S]*self-improving agent[\s\S]*ClawHub/, 'horizontal spotlight names its real source');
-  assert.match(marketText, /安装到本插件目录/, 'installation destination is stated');
+  assert.match(marketText, /安装到/, 'installation destination is stated');
+  assert.ok(walk(marketBody).some(n => n.props?.['aria-label'] === '选择安装目录' && n.props.value === 'plugin'),
+    'the install selector defaults to the plugin directory');
+  assert.ok(walk(marketBody).some(n => n.type === 'button' && textOf(n) === '批量安装'), 'page batch action missing');
   const sourceWarning = walk(marketBody).find(n => n.props?.key === 'source-error:github');
   const friendlyWarning = walk(sourceWarning).find(n => n.props?.role === 'alert');
   assert.match(textOf(friendlyWarning), /GitHub 的访问次数已用完/);

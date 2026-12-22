@@ -34,6 +34,7 @@
 //   POST /api/overall-mcp/set-source-enabled    { source, enabled }
 //   POST /api/overall-mcp/mcp/updates
 //   POST /api/overall-mcp/skills/updates
+//   POST /api/overall-mcp/skills/change
 //   GET  /api/overall-mcp/self?refresh=1
 //   POST /api/overall-mcp/self-update
 //   POST /api/overall-mcp/update                { name, slot?, from? }
@@ -59,7 +60,7 @@ window.__ModuleLoader__.load({
 		// probe also checks CHANGELOG.md's newest section is this version, since
 		// a release note that stops at an older build tells a reader what
 		// changed in code they are not running.
-		const CLIENT_VERSION = "1.0.14";
+		const CLIENT_VERSION = "1.1.0";
 		// Where 「点个 star」 points. A constant, not a config: it is this
 		// plugin's own repository, and a panel that could be pointed at another
 		// repository would be asking for a star it does not deserve.
@@ -2138,6 +2139,10 @@ window.__ModuleLoader__.load({
                 ".omkt-featured{height:128px;flex-shrink:0}",
                 ".omkt-index-toggle{font-size:13px;color:"+T.brand+";cursor:pointer}",
                 ".omkt-index-details:not([open]){display:none}",
+                ".omkt-skill-browser{container-type:size}",
+                ".omkt-skill-tools{display:flex;flex-direction:column;gap:10px;padding-bottom:10px;background:var(--dsw-alias-bg-base," + T.cardBg + ")}",
+                "@container (min-height:500px) and (min-width:720px){.omkt-skill-tools:not(:has(details[open])){position:sticky;top:0;z-index:2}}",
+                "@container (max-height:450px){.omkt-skill-tools{gap:5px}.omkt-skill-tools .omkt-market-categories{margin:0;min-height:30px}}",
                 ".omkt-reg-mobile{display:none}.omkt-srow .omkt-reg-columns{border-bottom:0}",
                 ".omkt-reg-table{border:1px solid "+T.line+";border-radius:12px;background:"+T.cardBg+"}",
                 ".omkt-reg-columns{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(110px,1.1fr) minmax(110px,1fr) minmax(48px,.65fr) 132px;gap:16px;align-items:center;padding:8px 20px;border-bottom:1px solid "+T.line2+"}",
@@ -3380,7 +3385,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             return createElement("a", { key, href, target: "_blank", rel: "noopener noreferrer", className: "omkt-title omkt-skill-source", style: { ...style, display: "block", width: "fit-content", maxWidth: "100%", color: undefined }, title: `打开来源网页：${name}`, onClick: event => openExternal(event, href) }, name);
         }
 
-        function UpdateCheckStatus({ scope, state }) {
+        function UpdateCheckStatus({ scope, state, onChange }) {
             if (!state) return null;
             if (state.restartRequired) return null;
             if (state.installing) return createElement("div", { role: "status", style: styles.message }, "正在安装插件更新…");
@@ -3413,6 +3418,9 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                 + (failed ? ` · ${failed} 项失败` : "")
                 + (skipped ? ` · ${skipped} 项跳过` : "")
                 + (report.rootErrors?.length ? ` · ${report.rootErrors.length} 个目录读取失败` : "");
+            const actions = scope === "skill" ? report.actions || [] : [];
+            const available = actions.filter(row => row.canUpdate).length;
+            const rollback = actions.filter(row => row.canRollback).length;
             const details = [
                 ...report.entries.map(row => {
                     let outcome = row.error;
@@ -3431,11 +3439,18 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     return `${row.name}${row.rootLabel ? `（${row.rootLabel}）` : ""}：${outcome}`;
                 }),
                 ...Object.entries(report.skipped ?? {}).map(([reason, count]) => `${reason} · ${count} 项`),
+                ...(report.skippedEntries ?? []).map(row => row.name + "（" + row.rootLabel + "） · " + row.reason),
                 ...(report.rootErrors ?? []).map(root => `${root.label}：${root.error}`),
             ];
             return createElement("div", { style: styles.message }, [
-                createElement("div", { key: "summary", role: "status" }, summary),
-                details.length ? createElement("details", { key: "details" }, [
+                createElement("div", { key: "summary", role: "status", style: { display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" } }, [
+                    report.changed ? "技能目录已变化，请重新检查更新。" : summary,
+                    available || actions.some(row => row.reason) ? createElement("button", { key: "apply", type: "button", className: "omkt-primary",
+                        style: styles.smallPrimary, onClick: () => onChange("update") }, available ? "更新 Skill（" + available + "）" : "查看处理建议") : null,
+                    rollback ? createElement("button", { key: "rollback", type: "button", className: "omkt-btn omkt-btn-outline",
+                        style: styles.outlineBtn, onClick: () => onChange("rollback") }, "回滚 Skill（" + rollback + "）") : null,
+                ]),
+                !report.changed && details.length ? createElement("details", { key: "details" }, [
                     createElement("summary", { key: "label" }, "查看检查详情"),
                     createElement("ul", { key: "rows", style: { maxHeight: "min(32vh, 240px)", overflowY: "auto", overflowWrap: "anywhere" } },
                         details.map((line, i) => createElement("li", { key: i }, line))),
@@ -3573,32 +3588,130 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 				style: styles.outlineBtn, disabled: busy, onClick: () => onInstall(item) }, busy ? "读取中…" : "查看技能");
 		}
 
-		function RepositoryDialog({ data, installed, busy, onChoose, onClose }) {
-			const dialog = useRef(null);
-			const [query, setQuery] = useState("");
-			useEffect(() => {
-				const node = dialog.current;
-				node.showModal();
-				return () => node.close();
-			}, []);
-			const rows = data.items.filter(item => item.id.toLowerCase().includes(query.trim().toLowerCase()));
-			return createElement("dialog", { ref: dialog, "aria-label": "选择仓库技能", onCancel: onClose,
-				style: { ...styles.dialogBox, color: T.text, padding: 18, width: "min(640px, 90vw)", maxHeight: "80vh", overflow: "auto" } }, [
-				createElement("div", { key: "head", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 } }, [
-					createElement("strong", { key: "title", style: { overflowWrap: "anywhere" } }, data.repo + " · " + data.items.length + " 个技能"),
-					createElement("button", { key: "close", type: "button", style: styles.textBtn, onClick: onClose }, "关闭"),
-				]),
-				createElement("p", { key: "commit", style: styles.hint }, "安装版本 " + data.commit.slice(0, 8) + " · 点击目录可在 GitHub 查看文件"),
-				createElement("input", { key: "search", className: "omkt-input", type: "search", "aria-label": "筛选技能目录", placeholder: "筛选技能目录", value: query, onChange: e => setQuery(e.target.value) }),
-				!rows.length ? createElement("p", { key: "no-results" }, data.items.length ? "没有匹配的技能目录" : "此仓库中未找到 SKILL.md") : null,
-				...rows.map(item => createElement("div", { key: item.id, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, borderBottom: "1px solid " + T.line, padding: "12px 0" } }, [
-					skillSourceLink({ item, name: item.install.dir || "根目录（安装整个仓库）", style: { overflowWrap: "anywhere" } }),
-					installed.includes(item.id) ? createElement("span", { key: "installed", style: styles.smBadge }, "已安装")
-						: createElement("button", { key: "choose", type: "button", className: "omkt-primary", style: styles.smallPrimary, disabled: busy,
-							onClick: () => onChoose(item, data.commit) }, "安装"),
-				])),
-			]);
-		}
+        function SkillBatchDialog({ batch, onClose, onApply, onFinish }) {
+            const modal = useRef(null);
+            const running = useRef(false);
+            const stop = useRef(false);
+            const [query, setQuery] = useState("");
+            const [selected, setSelected] = useState([]);
+            const [results, setResults] = useState({});
+            const [progress, setProgress] = useState("");
+            const [notice, setNotice] = useState("");
+            const [confirming, setConfirming] = useState(false);
+            const installing = batch.action === "install";
+            const rollback = batch.action === "rollback";
+            const verb = installing ? "安装" : rollback ? "回滚" : "更新";
+            const title = installing ? (batch.repo ? "选择仓库技能" : "批量安装本页技能") : verb + " Skill";
+            const busy = Boolean(progress);
+            useEffect(() => {
+                const node = modal.current;
+                node.showModal();
+                return () => node.close();
+            }, []);
+            const rows = batch.items.filter(item => [item.id, item.name, item.dir, item.marketId].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+            const available = item => !item.installed && !results[item.id]?.ok && !item.reason;
+            const visible = rows.filter(available);
+            const chosen = batch.items.filter(item => selected.includes(item.id) && available(item));
+            const all = visible.length > 0 && visible.every(item => selected.includes(item.id));
+            const toggle = (items, value) => setSelected(before => {
+                const ids = new Set(before);
+                for (const item of items) {
+                    if (value) ids.add(item.id);
+                    else ids.delete(item.id);
+                }
+                return [...ids];
+            });
+            async function run(items) {
+                if (running.current || !items.length) return;
+                running.current = true;
+                stop.current = false;
+                setConfirming(false);
+                setNotice("");
+                const completed = [];
+                try {
+                    for (const item of items) {
+                        if (stop.current) break;
+                        setProgress("正在" + verb + " " + (completed.length + 1) + "/" + items.length + " · " + item.name);
+                        let result;
+                        try {
+                            result = await onApply(item, batch);
+                        } catch (error) {
+                            result = { ok: false, message: String(error.message || error) };
+                        }
+                        completed.push({ item, result });
+                        setResults(before => ({ ...before, [item.id]: result }));
+                        if (result.ok) toggle([item], false);
+                    }
+                    setProgress("正在刷新技能列表…");
+                    const done = completed.filter(entry => entry.result.ok);
+                    const summary = verb + "成功 " + done.length + " 项，失败 " + (completed.length - done.length)
+                        + " 项，未执行 " + (items.length - completed.length) + " 项" + (done.length ? "。重启 DSH 后生效。" : "");
+                    setQuery("");
+                    setNotice(summary);
+                    if (done.length) await onFinish(done, batch, summary);
+                } catch (error) {
+                    setNotice("操作结果见下方。刷新技能列表失败：" + error.message);
+                } finally {
+                    running.current = false;
+                    setProgress("");
+                }
+            }
+            const button = (key, text, onClick, disabled, primary) => createElement("button", {
+                key, type: "button", className: primary ? "omkt-primary" : "omkt-btn omkt-btn-outline",
+                style: primary ? styles.smallPrimary : styles.outlineBtn, disabled, onClick,
+            }, text);
+            const displayRows = confirming ? chosen : rows;
+            return createElement("dialog", { ref: modal, "aria-label": title, onCancel: e => {
+                e.preventDefault();
+                if (!running.current) onClose();
+            }, style: { ...styles.dialogBox, color: T.text, padding: 18, width: "min(680px, 90vw)", maxHeight: "80vh", gap: 12, boxSizing: "border-box" } }, [
+                createElement("div", { key: "header", style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 } }, [
+                    createElement("strong", { key: "title", style: { overflowWrap: "anywhere" } }, (batch.repo || title) + " · " + batch.items.length + " 项"),
+                    button("close", "关闭", onClose, busy),
+                ]),
+                createElement("div", { key: "hint", style: { ...styles.hint, overflowWrap: "anywhere" } }, installing
+                    ? (batch.commit ? "提交 " + batch.commit.slice(0, 8) + " · " : "") + "安装到 " + batch.destination
+                    : "将替换选中技能的整个目录，包括本地修改。原目录会保留为备份。请核对来源和路径，重启 DSH 后生效。"),
+                confirming || busy ? null : createElement(SearchField, { key: "query", style: { flexShrink: 0, height: 36 },
+                    label: batch.repo ? "筛选技能目录" : "筛选技能", placeholder: "按名称、来源或目录筛选", value: query, onChange: setQuery }),
+                createElement("div", { key: "list", style: { overflowY: "auto", minHeight: 60, maxHeight: "46vh" } }, [
+                    !displayRows.length ? createElement("p", { key: "empty" }, batch.items.length ? "没有匹配的技能" : "此仓库中未找到 SKILL.md") : null,
+                    ...displayRows.map(item => {
+                        const result = results[item.id];
+                        const label = batch.repo ? item.install.dir || "根目录（安装整个仓库）" : item.name;
+                        const target = item.latest || (item.revision ? "目录版本 " + item.revision.slice(0, 8) : "");
+                        return createElement("div", { key: item.id, style: { display: "flex", alignItems: "center", gap: 12, borderBottom: "1px solid " + T.line, padding: "12px 0" } }, [
+                            !confirming && available(item) ? createElement("input", { key: "check", type: "checkbox", "aria-label": "选择 " + label, disabled: busy,
+                                checked: selected.includes(item.id), onChange: e => toggle([item], e.target.checked) }) : null,
+                            createElement("div", { key: "info", style: { flex: 1, minWidth: 0, overflowWrap: "anywhere" } }, [
+                                skillSourceLink({ item, name: label }) || createElement("strong", { key: "name" }, label),
+                                installing && !batch.repo ? createElement("div", { key: "source", style: styles.hint }, item.id + (item.version ? " · " + item.version : "")) : null,
+                                installing ? null : createElement("div", { key: "version", style: styles.hint }, item.marketId + " · " + (item.current || "本地版本")
+                                    + (rollback ? " → 上次备份" : target ? " → " + target : "")),
+                                item.dir ? createElement("div", { key: "dir", style: styles.hint }, item.dir + (item.files ? " · " + item.files + " 个本地文件" : "")) : null,
+                                item.reason ? createElement("div", { key: "reason", style: styles.hint }, item.reason) : null,
+                                result ? createElement("div", { key: "result", role: result.ok ? "status" : "alert", style: { color: result.ok ? T.text2 : T.red, fontSize: 13 } }, result.message) : null,
+                            ]),
+                            item.installed || result?.ok ? createElement("span", { key: "done", style: styles.smBadge }, item.installed ? "已安装" : "已" + verb)
+                                : confirming || item.reason ? null : button("one", verb, () => {
+                                    if (installing) return run([item]);
+                                    setSelected([item.id]);
+                                    setConfirming(true);
+                                }, busy, false),
+                        ]);
+                    }),
+                ]),
+                progress || notice ? createElement("div", { key: "status", role: "status", style: { ...styles.message, overflowWrap: "anywhere" } }, progress || notice) : null,
+                createElement("div", { key: "footer", style: { display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" } }, busy ? [
+                    button("stop", "完成当前项后停止", () => { stop.current = true; }, false),
+                ] : [
+                    confirming ? button("back", "返回选择", () => setConfirming(false), false)
+                        : button("select", all ? "取消全选" : "全选筛选结果", () => toggle(visible, !all), !visible.length),
+                    button("apply", (confirming ? "确认" : "") + verb + "所选（" + chosen.length + "）",
+                        () => confirming ? run(chosen) : setConfirming(true), !chosen.length, true),
+                ]),
+            ]);
+        }
 
 		function SkillMarketCard({ item, installed, installing, onInstall }) {
 			const name = item.title ?? item.name ?? "未命名";
@@ -3631,7 +3744,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 					]),
                     createElement(ActionMenu, { key: "detail", label: `查看 ${name} 详情` }, [
                         createElement("strong", { key: "name", style: { overflowWrap: "anywhere", maxWidth: 280 } }, name),
-                        createElement("div", { key: "about", style: { maxWidth: 280, fontSize: 14, color: T.text2, overflowWrap: "anywhere" } }, item.summary || "来源未提供描述"),
+                        createElement("div", { key: "about", style: { maxWidth: 280, fontSize: 14, color: T.text2, overflowWrap: "anywhere" } }, item.summary || item.descriptionError || "来源未提供描述"),
                         createElement("div", { key: "facts", style: { fontSize: 13, color: T.text3 } }, [skillSourceOrigin(item.source), versionText(item.version)].filter(Boolean).join(" · ")),
                         item.collection ? createElement("div", { key: "collection", style: { maxWidth: 280, fontSize: 13, color: T.text3 } }, [
                             "安装当前技能。套件用法见 ",
@@ -3639,7 +3752,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                         ]) : null,
                     ]),
 				]),
-				createElement("p", { key: "d", style: styles.smDesc }, item.summary || "这个来源没给描述。"),
+				createElement("p", { key: "d", style: styles.smDesc }, item.summary || item.descriptionError || "来源未提供描述"),
 				createElement("div", { key: "f", style: styles.smFoot }, [
                     createElement("span", { key: "category", style: styles.tag }, SKILL_CATEGORY_LABELS[skillCategoryOf(item)]),
                     createElement("span", { key: "source", style: styles.smN, title: skillSourceOrigin(item.source) }, skillSourceLabel(item.source)),
@@ -3779,7 +3892,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     createElement(SkillIcon, { key: "icon", item, size: 54 }),
                     createElement("div", { key: "text", style: { flex: 1, minWidth: 0 } }, [
                         skillSourceLink({ item, name, style: titleStyle }) ?? createElement("div", { key: "name", style: titleStyle, title: name }, name),
-                        createElement("div", { key: "summary", style: styles.smHDesc, title: item.summary }, item.summary || "来源未提供描述"),
+                        createElement("div", { key: "summary", style: styles.smHDesc, title: item.summary }, item.summary || item.descriptionError || "来源未提供描述"),
                         createElement("span", { key: "source", title: [skillSourceOrigin(item.source), item.version && `v${item.version}`].filter(Boolean).join(" · "), style: { fontSize: 14, color: T.text3, display: "flex", alignItems: "center", gap: 6 } }, [
                             createElement(UiIcon, { key: "source-icon", name: "layers", size: 15 }),
                             item.collection
@@ -3799,7 +3912,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		/**
 		 * Each Skill source reports its own counts and failures.
 		 */
-		function SkillMarket({ data, error, busy, query, appliedQuery, onQuery, onSearch, onRefresh, installing, installed, onInstall, source, onSource, category, onCategory, page, pageSize, onPage, onPageSize, index, walk, walkBusy, fullSel, onFullSel, onWalk, sort = "default", onSort }) {
+		function SkillMarket({ installRoot, roots, onInstallRoot, onBatch, feedback, metricNote, data, error, busy, query, appliedQuery, onQuery, onSearch, onRefresh, installing, installed, onInstall, source, onSource, category, onCategory, page, pageSize, onPage, onPageSize, index, walk, walkBusy, fullSel, onFullSel, onWalk, sort = "default", onSort }) {
 			// Per-source slice vs full, as recorded by the walk that wrote the file.
 			const [indexDetailsOpen, setIndexDetailsOpen] = useState(false);
             const modes = (index && index.modes) || {};
@@ -3815,6 +3928,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			const rows = busy || error ? [] : paging ? items : items.slice(safePage * pageSize, (safePage + 1) * pageSize);
 			const heroes = safePage === 0 && !searching && category === "all" && sort !== "name" ? rows.slice(0, 2) : [];
 			const pageRows = rows.slice(heroes.length);
+            const batchItems = rows.filter(item => item.installable && !item.browseRepository && !installedIds.includes(item.id));
 			const cardFor = (item) => createElement(SkillMarketCard, {
 				key: item.id,
 				item,
@@ -3822,7 +3936,9 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 				installing: installing === item.id,
 				onInstall,
 			});
-			return createElement("div", { className: "omkt-skillpanel", style: styles.market }, [
+			return createElement("div", { className: "omkt-skillpanel omkt-skill-browser", style: { ...styles.market, flexBasis: 0, gap: 6 } }, [
+                createElement("div", { key: "scroll", "data-omkt": "scroller", style: styles.marketScroll }, [
+                createElement("div", { key: "controls", className: "omkt-skill-tools" }, [
                 createElement(PageHeading, { key: "heading", title: "发现 Skill", hint: paging ? `${compactCount(paging.matched)} 个匹配${indexed ? " · 本地索引" : " · 实时样本"}` : data ? `${items.length} 个已列出技能` : `浏览 ${sources.length} 个技能来源`, actions: [
                     createElement("button", { key: "manage", type: "button", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", color: T.brand }, disabled: Boolean(walk), "aria-expanded": indexDetailsOpen || Boolean(walk), onClick: toggleIndex }, [createElement(UiIcon, { key: "icon", name: "database" }), "管理来源"]),
                 ] }),
@@ -3834,7 +3950,15 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     }),
                     createElement("div", { key: "warn", style: { display: "flex", gap: 12, alignItems: "center", padding: "3px 8px", borderTop: `1px solid ${T.line2}`, flexWrap: "wrap", color: T.text2, fontSize: 14 } }, [
                         createElement(UiIcon, { key: "info", name: "info", size: 16 }),
-                        createElement("span", { key: "text" }, "安装到本插件目录；重启 DSH 后在新会话中加载。"),
+                        createElement("span", { key: "text" }, roots?.length ? "安装到" : "安装到本插件目录"),
+                        roots?.length ? createElement("select", { key: "target", "aria-label": "选择安装目录", className: "omkt-select", value: installRoot,
+                            style: { color: T.text, background: T.cardBg, maxWidth: "100%", borderRadius: 6, border: "1px solid " + T.line, padding: "3px 6px" },
+                            disabled: Boolean(installing), title: roots.find(entry => entry.id === installRoot)?.dir, onChange: e => onInstallRoot(e.target.value) },
+                            roots.map(entry => createElement("option", { key: entry.id, value: entry.id, title: entry.dir }, entry.label))) : null,
+                        createElement("span", { key: "restart", style: { overflowWrap: "anywhere" } }, installRoot && installRoot !== "plugin"
+                            ? roots.find(entry => entry.id === installRoot)?.dir : "重启 DSH 后在新会话中加载。"),
+                        batchItems.length && onBatch ? createElement("button", { key: "batch", type: "button", style: { ...styles.textBtn, color: T.brand },
+                            disabled: Boolean(installing), onClick: () => onBatch(batchItems) }, "批量安装") : null,
                         createElement("button", { key: "coverage", type: "button", style: { ...styles.textBtn, color: T.brand, marginLeft: "auto" }, "aria-expanded": indexDetailsOpen || Boolean(walk), disabled: Boolean(walk), onClick: toggleIndex }, "来源与索引详情"),
                     ]),
 				error ? createElement("div", { key: "e", style: styles.error }, error) : null,
@@ -3940,7 +4064,11 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     ]),
                 ])),
                 busy ? createElement("div", { key: "l", style: styles.message }, "正在加载技能…") : null,
-                createElement("div", { key: "scroll", "data-omkt": "scroller", style: styles.marketScroll }, [
+                ]),
+                feedback || metricNote ? createElement("div", { key: "feedback", style: { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 8, overflowWrap: "anywhere" } }, [
+                    feedback ? createElement("span", { key: "note", role: "status", style: styles.message }, feedback) : null,
+                    metricNote ? createElement("span", { key: "metrics-note", role: "status", style: styles.hint }, metricNote) : null,
+                ]) : null,
 				heroes.length
 					? createElement("div", { key: "h", style: { ...styles.smSpotlight, marginBottom: 16 } },
 						heroes.map((item, index) => createElement(SkillMarketHero, {
@@ -4725,9 +4853,10 @@ function Section({ close }) {
 		const [skillMarketPage, setSkillMarketPage] = useState(0);
 		const [skillMarketPageSize, setSkillMarketPageSize] = useState(20);
 			const [skillMarketInstalling, setSkillMarketInstalling] = useState("");
-			const [repository, setRepository] = useState(null);
+			const [skillBatch, setSkillBatch] = useState(null);
+            const [installRoot, setInstallRoot] = useState("plugin");
 			const skillsRequest = useRef(0);
-            const skillMarketInstalled = useMemo(() => skills?.installedMarketIds ?? (skills?.skills ?? []).map(row => row.marketId).filter(Boolean), [skills]);
+            const skillMarketInstalled = useMemo(() => skills?.installedByRoot?.[installRoot] ?? skills?.installedMarketIds ?? (skills?.skills ?? []).map(row => row.marketId).filter(Boolean), [skills, installRoot]);
 			const [skillWalkBusy, setSkillWalkBusy] = useState(false);
 			// Which sources the next walk should take to the end. Empty = every
 			// source on its slice, i.e. the 19.8k default.
@@ -4954,38 +5083,68 @@ function Section({ close }) {
 			 * Only the id travels: the host looks the row up in its own index, so a
 			 * crafted body cannot name a different download or a different target.
 			 */
-			async function doInstallMarket(item, commit) {
-				if (!item || skillMarketInstalling) return;
-				setSkillMarketInstalling(item.id);
-				setSkillNote("");
-				try {
-					if (item.browseRepository) {
-						const data = await api("/skills/market/repository", {
-							method: "POST", body: JSON.stringify({ id: item.id }), timeoutMs: 65000,
-						});
-						if (!Array.isArray(data.items) || !/^[a-f0-9]{40}$/i.test(data.commit)) throw new Error("仓库目录响应无效");
-						setRepository(data);
-						return;
-					}
-					setRepository(null);
-					const out = await api("/skills/market/install", {
-						method: "POST",
-						body: JSON.stringify({ id: item.id, root: "plugin", commit }), timeoutMs: 300000,
-					});
-					if (out?.ok) {
-						setSkillNote(`已安装到 ${out.dir ?? ""}（${out.files ?? 0} 个文件）· 重启 DSH 后可用`);
-						await loadSkills({ refresh: true }).catch(err => {
-                            setSkillNote(`安装已完成，但刷新技能列表失败：${String(err.message || err)}；请重新扫描确认状态`);
+            function openSkillChanges(action) {
+                const items = (updateChecks.skill?.result?.actions || []).filter(row => action === "rollback" ? row.canRollback : row.canUpdate || row.reason);
+                setSkillBatch({ action, items: items.map(row => action === "rollback" ? { ...row, reason: null } : row) });
+            }
+
+            async function applySkillItem(item, batch) {
+                if (batch.action === "install") {
+                    const result = await api("/skills/market/install", { method: "POST", timeoutMs: 300000,
+                        body: JSON.stringify({ id: item.id, root: batch.root, commit: batch.commit ?? (/^[a-f0-9]{40}$/i.test(item.install?.ref) ? item.install.ref : undefined) }) });
+                    if (!result.ok || !result.dir) throw new Error(result.error || "安装结果无效");
+                    return { ...result, message: "已安装到 " + result.dir + " · " + result.files + " 个文件" };
+                }
+                const result = await api("/skills/change", { method: "POST", timeoutMs: 300000,
+                    body: JSON.stringify({ id: item.id, action: batch.action, token: item.token, confirm: true }) });
+                if (!result.ok || result.id !== item.id || !result.backup) throw new Error(result.error || "技能变更结果无效");
+                return { ...result, message: (result.version ? "当前版本 " + result.version.slice(0, 12) + " · " : "") + "原目录备份在 " + result.backup };
+            }
+
+            async function finishSkillBatch(done, batch, summary) {
+                setSkillNote(summary);
+                setUpdateChecks(before => {
+                    if (batch.action === "install" || !before.skill?.result) return { ...before, skill: null };
+                    const report = before.skill.result;
+                    const changed = new Map(done.map(({ item, result }) => [item.id, result]));
+                    const actions = report.actions.flatMap(row => {
+                        const result = changed.get(row.id);
+                        if (!result) return [row];
+                        if (!result.next) return [];
+                        return [{ ...row, ...result.next, current: result.version?.slice(0, 12), latest: null, revision: null, reason: null }];
+                    });
+                    return { ...before, skill: actions.length ? { result: { ...report, actions, changed: summary } } : null };
+                });
+                await loadSkills({ refresh: true });
+            }
+
+            async function doInstallMarket(item) {
+                if (!item || skillMarketInstalling) return;
+                setSkillMarketInstalling(item.id);
+                setSkillNote("");
+                try {
+                    const root = installRoot;
+                    if (item.browseRepository) {
+                        const data = await api("/skills/market/repository", {
+                            method: "POST", body: JSON.stringify({ id: item.id }), timeoutMs: 65000,
                         });
-					} else {
-						setSkillNote(`安装失败：${out?.error ?? "宿主没有给出原因"}`);
-					}
-				} catch (err) {
-					setSkillNote(`安装失败：${String(err.message || err)}`);
-				} finally {
-					setSkillMarketInstalling("");
-				}
-			}
+                        if (!Array.isArray(data.items) || !/^[a-f0-9]{40}$/i.test(data.commit)) throw new Error("仓库目录响应无效");
+                        setSkillBatch({ action: "install", repo: data.repo, commit: data.commit, root,
+                            destination: skills?.roots?.find(entry => entry.id === root)?.dir || root,
+                            items: data.items.map(row => ({ ...row, installed: skillMarketInstalled.includes(row.id) })) });
+                        return;
+                    }
+                    const result = await applySkillItem(item, { action: "install", root });
+                    setSkillNote(result.message + " · 重启 DSH 后可用");
+                    setUpdateChecks(previous => ({ ...previous, skill: null }));
+                    try { await loadSkills({ refresh: true }); }
+                    catch (error) { setSkillNote("安装已完成，刷新技能列表失败：" + error.message); }
+                } catch (error) {
+                    setSkillNote((item.browseRepository ? "读取仓库失败：" : "安装失败：") + error.message);
+                } finally {
+                    setSkillMarketInstalling("");
+                }
+            }
 
 			/** Arrow keys select a space while focus stays on the tab list. */
 			function onSpacesKeyDown(event) {
@@ -5063,6 +5222,7 @@ function Section({ close }) {
 					if (out?.ok) {
 						setSkillNote(`已移到回收目录：${out.trashedTo ?? ""}${out.warning ? `。${out.warning}` : ""}`);
 						setSkillRemove(null);
+                        setUpdateChecks(previous => ({ ...previous, skill: null }));
 						setSkillTarget(null);
 						await loadSkills({ refresh: true }).catch(err => {
                             setSkillNote(`技能已移入回收目录，但刷新列表失败：${String(err.message || err)}；请重新扫描确认状态`);
@@ -5900,6 +6060,7 @@ function Section({ close }) {
                     || (scope === "mcp" && (actionRef.current || updateRunRef.current))
                     || (scope === "plugin" && updateChecks.plugin?.restartRequired)) return;
                 checkingUpdates.current.add(scope);
+                if (scope === "skill") setSkillNote("");
                 if (scope === "mcp") { actionRef.current = true; setBusy(true); }
                 const settle = state => setUpdateChecks(previous => ({ ...previous, [scope]: state }));
                 settle({ pending: true });
@@ -6763,7 +6924,9 @@ function Section({ close }) {
                         createElement("span", { key: "label" }, space === "skill" ? "检查 Skill 更新" : "检查 MCP 更新")]),
                     space === "mcp" && createElement("button", { key: "directory", type: "button", "aria-label": "管理目录源", title: "管理目录源", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, minHeight: 34, flexShrink: 0, whiteSpace: "nowrap" }, onClick: () => { switchSpace("mcp"); setTab("market"); setCatalogDetailsOpen(true); setSourcesOpen(true); } }, [createElement(UiIcon, { key: "icon", name: "layers", size: 17 }), createElement("span", { key: "label", className: "omkt-directory-label" }, "管理目录源")]),
                 ]),
-                createElement(UpdateCheckStatus, { key: "resource-check", scope: space, state: updateChecks[space] }),
+                createElement(UpdateCheckStatus, { key: "resource-check", scope: space, state: updateChecks[space], onChange: openSkillChanges }),
+                skillBatch ? createElement(SkillBatchDialog, { key: "skill-batch", batch: skillBatch, onClose: () => setSkillBatch(null),
+                    onApply: applySkillItem, onFinish: finishSkillBatch }) : null,
 
 				// ---------------- calls tab ----------------
 				// Read-only: every control on it filters what the host already
@@ -6812,11 +6975,11 @@ function Section({ close }) {
 				}, [
                     skillsError ? createElement("div", { key: "scan-error", role: "alert", style: styles.error }, `技能列表读取失败，已安装状态可能尚未同步：${skillsError}`) : null,
                     skillMarket?.walkWriteError ? createElement("div", { key: "walk-write-error", role: "alert", style: styles.error }, skillMarket.walkWriteError) : null,
-					skillNote ? createElement("div", { key: "note", style: styles.message }, skillNote) : null,
-                    skillMetricNote ? createElement("div", { key: "metrics-note", role: "status", style: styles.hint }, skillMetricNote) : null,
-					repository ? createElement(RepositoryDialog, { key: "repository", data: repository, installed: skillMarketInstalled,
-						busy: Boolean(skillMarketInstalling), onChoose: doInstallMarket, onClose: () => setRepository(null) }) : null,
 					createElement(SkillMarket, {
+                        feedback: skillNote, metricNote: skillMetricNote,
+                        roots: skills?.roots, installRoot, onInstallRoot: setInstallRoot,
+                        onBatch: items => setSkillBatch({ action: "install", root: installRoot, items,
+                            destination: skills?.roots?.find(entry => entry.id === installRoot)?.dir || installRoot }),
 						key: "market", sort: skillMarketSort, onSort: (next) => {
 							setSkillMarketSort(next);
 							return loadSkillMarket({ sort: next, offset: 0 });

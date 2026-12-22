@@ -7,7 +7,7 @@
 <p align="center">中文 | <a href="README.md">English</a></p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.0.14-4d6bfe" alt="version 1.0.14"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.1.0-4d6bfe" alt="version 1.0.13"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -95,6 +95,14 @@ MCP 和 Skill 页面分别提供「检查 MCP 更新」与「检查 Skill 更新
 
 GitHub 仓库条目可点击「查看技能」，选择包含 SKILL.md 的目录后安装。安装使用查看目录时的提交。收录中断会保留已有条目，重新收录前的索引备份位于同一目录的 skills-index.json.bak。
 
+### 批量安装、更新与回滚
+
+在 Skill 市场选择安装目录，点击「批量安装」可勾选当前页的技能。GitHub 仓库的「查看技能」支持筛选目录并多选。请核对目标目录和来源，确认后逐项安装。「完成当前项后停止」可取消后续任务，已完成的操作会保留。
+
+点击「检查 Skill 更新」，然后在「更新 Skill」中选择要更新的目录。GitHub 和 Anthropic 按目录版本核对，ClawHub 按发布者和版本核对。SkillHub 下载接口无法指定发布者和版本，请通过来源链接手动核对。展开检查详情可查看跳过的技能和原因。
+
+更新会替换整个技能目录，包含本地修改。检查后文件发生变化时，需重新检查。更新和回滚都会将替换前的完整目录保存在同级的 `.overall-mcp-backup-<标识>`，具体路径见操作结果。备份会占用磁盘空间。更新后可点击「回滚 Skill」恢复上一个版本，重启后请先重新检查更新。操作确认有效期为 30 分钟。
+
 ## 本地索引与网络
 
 收录索引后，Skill 的搜索、分类、排序和分页可以读取本机文件。**安装仍需下载文件，统计刷新仍需访问来源接口。** 点击刷新当前页不会重爬整个市场；需要更新整份索引时，可在「管理来源」中重新收录。
@@ -118,7 +126,7 @@ GitHub 登录是可选的。可在 GitHub 访问设置中检测本机 `gh` 登�
 | `events.ndjson` | 操作和来源请求诊断。 |
 | `skills-trash/` | 移除 Skill 时的回收目录。 |
 
-插件读取宿主机已有 MCP 配置，不改写原配置文件。新 Skill 安装到 `$DSH_HOME/skills/<名字>/`，安装结果会说明确切路径；移除 Skill 会移动到插件回收目录。
+插件读取宿主机已有 MCP 配置，不改写原配置文件。新 Skill 默认安装到 `$DSH_HOME/skills/<名字>/`，安装结果会说明确切路径；移除 Skill 会移动到插件回收目录。
 
 ## 开发与验证
 
