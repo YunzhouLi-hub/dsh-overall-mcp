@@ -7,7 +7,7 @@
 <p align="center"><a href="README.zh-CN.md">中文</a> | English</p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.2.0-4d6bfe" alt="version 1.2.0"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.3.0-4d6bfe" alt="version 1.3.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -96,6 +96,10 @@ Use the MCP and Skill pages to check their respective installed items. Skill che
 Use 查看技能 on a GitHub repository to select a directory containing SKILL.md. Installation uses the commit shown in the picker. Interrupted refreshes retain indexed entries. The local backup is skills-index.json.bak.
 
 ### Batch installation, updates and rollback
+
+The registered Skill list groups copies by marketplace identity or local name and description. Select a source to see every installation there. Use 查看重复项 to review copies, which can have different files. Use 批量移除 to move selected directories on the current page to the recovery folder. Other tools sharing these directories are affected.
+
+Open 回收站 to filter removed installations, review their paths and restore one or more copies. Changed contents, occupied paths and duplicate marketplace identities block restoration. Review links, special files and directories over 10,000 files or 128 MiB manually. Restart DSH after changes.
 
 Choose a destination in the Skill market. Use 批量安装 to select items from the current page or 查看技能 to select multiple directories from a GitHub repository. Check the destination and sources before confirming. Stopping a batch finishes the current item and skips remaining work.
 

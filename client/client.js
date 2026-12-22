@@ -35,6 +35,8 @@
 //   POST /api/overall-mcp/mcp/updates
 //   POST /api/overall-mcp/skills/updates
 //   POST /api/overall-mcp/skills/change
+//   GET  /api/overall-mcp/skills/trash
+//   POST /api/overall-mcp/skills/restore
 //   GET  /api/overall-mcp/self?refresh=1
 //   POST /api/overall-mcp/self-update
 //   POST /api/overall-mcp/update                { name, slot?, from? }
@@ -60,7 +62,7 @@ window.__ModuleLoader__.load({
 		// probe also checks CHANGELOG.md's newest section is this version, since
 		// a release note that stops at an older build tells a reader what
 		// changed in code they are not running.
-		const CLIENT_VERSION = "1.2.0";
+		const CLIENT_VERSION = "1.3.0";
 		// Where 「点个 star」 points. A constant, not a config: it is this
 		// plugin's own repository, and a panel that could be pointed at another
 		// repository would be asking for a star it does not deserve.
@@ -114,7 +116,7 @@ window.__ModuleLoader__.load({
 				if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error(`${path} 返回的数据结构无效，应为 JSON 对象。`);
 				if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
 				const route = path.split("?", 1)[0];
-				const lists = { "/catalog": "items", "/skills": "skills", "/skills/usage": "usage", "/skills/market": "items", "/servers": "servers", "/events": "events", "/calls": "rows" };
+				const lists = { "/catalog": "items", "/skills": "skills", "/skills/usage": "usage", "/skills/market": "items", "/skills/trash": "items", "/servers": "servers", "/events": "events", "/calls": "rows" };
 				if (lists[route] && !Array.isArray(body[lists[route]])) throw new Error(`${route} 返回的数据缺少有效的 ${lists[route]} 列表，请查看宿主运行日志。`);
 				if (route === "/calls" && (!Array.isArray(body.rail) || !body.stats || typeof body.stats !== "object" || Array.isArray(body.stats))) throw new Error("调用记录响应缺少有效的统计或资源列表。");
 				return body;
@@ -2128,7 +2130,11 @@ window.__ModuleLoader__.load({
                 ".omkt-reg-filters>select{flex:0 1 218px;min-width:128px}",
                 ".omkt-skill-alphabet{display:flex;flex-direction:column;align-items:center;gap:5px;flex:0 0 28px;min-height:0;overflow-y:auto;scrollbar-width:thin;padding:4px 0}",
                 ".omkt-skill-alphabet>button.omkt-btn{flex-shrink:0;transition:none}",
-                ".omkt-skill-letter-select{display:none}",
+                ".omkt-skill-letter-select{display:none}.omkt-reg-filters>.omkt-skill-letter-select{flex:0 0 68px;min-width:60px}",
+                ".omkt-skill-registered{container-type:size}.omkt-skill-restart{display:none}",
+                "@container(max-height:480px){.omkt-skill-restart{display:inline}}",
+                "@container(max-height:480px){.omkt-skill-controls{gap:5px!important;padding-bottom:0!important}.omkt-skill-notice{display:none!important}.omkt-skill-list>.omkt-skill-columns{padding-block:5px!important}.omkt-skill-controls>div{flex-shrink:0}}",
+                "@container(max-height:480px) and (min-width:720px){.omkt-skill-controls{max-height:45%!important}}",
                 ".omkt-call-ranges>button{white-space:nowrap}",
                 ".omkt-call-detail{scroll-margin-block:8px}",
                 ".omkt-call-kind{width:190px}",
@@ -3466,6 +3472,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                 createElement("div", { key: "main", style: styles.skillMain }, [
                     skillSourceLink({ item: skill, name: skill.name, style: styles.skillName })
                         ?? createElement("button", { key: "name", type: "button", style: { ...styles.textBtn, ...styles.skillName, padding: 0, textAlign: "left" }, onClick: () => onOpen(skill) }, skill.name),
+                    createElement("span", { key: "mobile-source", className: "omkt-reg-mobile", style: styles.hint }, rootLabel || skill.root),
                     skill.description ? createElement("div", { key: "desc", style: styles.skillDesc, title: skill.description }, skill.description) : null,
                 ]),
                 ]),
@@ -3535,6 +3542,8 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 						row("许可", skill.license),
 						row("来源", skill.origin),
 						row("目录", skill.dir),
+						row("安装来源", skill.marketId),
+						row("合并显示于", skill.copyOf),
 						row("图标读取问题", skill.iconIssue),
 						row("来源网页", skillSourceLink({ item: skill, name: "打开网页" })),
 						row("更新", skill.modifiedAt ? String(skill.modifiedAt).slice(0, 10) : ""),
@@ -3600,15 +3609,18 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             const [confirming, setConfirming] = useState(false);
             const installing = batch.action === "install";
             const rollback = batch.action === "rollback";
-            const verb = installing ? "安装" : rollback ? "回滚" : "更新";
-            const title = installing ? (batch.repo ? "选择仓库技能" : "批量安装本页技能") : verb + " Skill";
+            const restoring = batch.action === "restore";
+            const removing = batch.action === "remove";
+            const managing = restoring || removing;
+            const verb = { install: "安装", update: "更新", rollback: "回滚", restore: "恢复", remove: "移除" }[batch.action];
+            const title = installing ? (batch.repo ? "选择仓库技能" : "批量安装本页技能") : restoring ? "Skill 回收站" : removing ? "批量移除本页技能" : verb + " Skill";
             const busy = Boolean(progress);
             useEffect(() => {
                 const node = modal.current;
                 node.showModal();
                 return () => node.close();
             }, []);
-            const rows = batch.items.filter(item => [item.id, item.name, item.dir, item.marketId].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+            const rows = batch.items.filter(item => [item.id, item.name, item.dir, item.rootLabel, item.marketId, item.source].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
             const available = item => !item.installed && !results[item.id]?.ok && !item.reason;
             const visible = rows.filter(available);
             const chosen = batch.items.filter(item => selected.includes(item.id) && available(item));
@@ -3671,14 +3683,17 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                 ]),
                 createElement("div", { key: "hint", style: { ...styles.hint, overflowWrap: "anywhere" } }, installing
                     ? (batch.commit ? "提交 " + batch.commit.slice(0, 8) + " · " : "") + "安装到 " + batch.destination
+                    : restoring ? "恢复到下方显示的原目录。目标已存在或内容发生变化时停止该项。"
+                    : removing ? "仅移动勾选的安装目录。移除会影响使用该目录的工具，可在回收站恢复。副本的文件内容可能不同，请核对路径。"
                     : "将替换选中技能的整个目录，包括本地修改。原目录会保留为备份。请核对来源和路径，重启 DSH 后生效。"),
                 confirming || busy ? null : createElement(SearchField, { key: "query", style: { flexShrink: 0, height: 36 },
                     label: batch.repo ? "筛选技能目录" : "筛选技能", placeholder: "按名称、来源或目录筛选", value: query, onChange: setQuery }),
                 createElement("div", { key: "list", style: { overflowY: "auto", minHeight: 60, maxHeight: "46vh" } }, [
-                    !displayRows.length ? createElement("p", { key: "empty" }, batch.items.length ? "没有匹配的技能" : "此仓库中未找到 SKILL.md") : null,
+                    !displayRows.length ? createElement("p", { key: "empty" }, batch.items.length ? "没有匹配的技能" : restoring ? "回收站为空" : "此仓库中未找到 SKILL.md") : null,
                     ...displayRows.map(item => {
                         const result = results[item.id];
-                        const label = batch.repo ? item.install.dir || "根目录（安装整个仓库）" : item.name;
+                        const label = batch.repo ? item.install.dir || "根目录（安装整个仓库）"
+                            : managing && item.rootLabel ? item.name + " · " + item.rootLabel : item.name;
                         const target = item.latest || (item.revision ? "目录版本 " + item.revision.slice(0, 8) : "");
                         return createElement("div", { key: item.id, style: { display: "flex", alignItems: "center", gap: 12, borderBottom: "1px solid " + T.line, padding: "12px 0" } }, [
                             !confirming && available(item) ? createElement("input", { key: "check", type: "checkbox", "aria-label": "选择 " + label, disabled: busy,
@@ -3686,9 +3701,15 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                             createElement("div", { key: "info", style: { flex: 1, minWidth: 0, overflowWrap: "anywhere" } }, [
                                 skillSourceLink({ item, name: label }) || createElement("strong", { key: "name" }, label),
                                 installing && !batch.repo ? createElement("div", { key: "source", style: styles.hint }, item.id + (item.version ? " · " + item.version : "")) : null,
-                                installing ? null : createElement("div", { key: "version", style: styles.hint }, item.marketId + " · " + (item.current || "本地版本")
+                                restoring ? createElement("details", { key: "location", style: styles.hint }, [
+                                    createElement("summary", { key: "summary", style: { cursor: "pointer" } },
+                                        (item.removedAt ? new Date(item.removedAt).toLocaleString("zh-CN", { hour12: false }) + " 移除 · " : "") + "回收路径"),
+                                    item.source,
+                                ]) : null,
+                                managing ? item.marketId ? createElement("div", { key: "origin", style: styles.hint }, item.marketId) : null
+                                : installing ? null : createElement("div", { key: "version", style: styles.hint }, item.marketId + " · " + (item.current || "本地版本")
                                     + (rollback ? " → 上次备份" : target ? " → " + target : "")),
-                                item.dir ? createElement("div", { key: "dir", style: styles.hint }, item.dir + (item.files ? " · " + item.files + " 个本地文件" : "")) : null,
+                                item.dir ? createElement("div", { key: "dir", style: styles.hint }, (restoring ? "恢复到 " : "") + item.dir + (item.files ? " · " + item.files + " 个文件" : "")) : null,
                                 item.reason ? createElement("div", { key: "reason", style: styles.hint }, item.reason) : null,
                                 result ? createElement("div", { key: "result", role: result.ok ? "status" : "alert", style: { color: result.ok ? T.text2 : T.red, fontSize: 13 } }, result.message) : null,
                             ]),
@@ -4418,12 +4439,12 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
 					createElement("div", { key: "h", style: styles.dialogHead }, `移除 ${skill.name}？`),
 					createElement("div", { key: "d", style: styles.dialogBody }, [
 						createElement("div", { key: "w", style: styles.dialogLine },
-							"只移动，不删除：这个目录会被搬到本插件的回收目录（$DSH_HOME/overall-mcp/skills-trash/），之后可以自己搬回来。"),
+							"只移动，不删除。回收目录为 $DSH_HOME/overall-mcp/skills-trash/，可从「已注册 Skill」的回收站恢复。"),
 						createElement("div", { key: "p", style: styles.dialogLine },
 							[rootLabel ? `${rootLabel} · ` : "", skill.dir ?? ""].join("")),
 						foreign
 							? createElement("div", { key: "f", style: styles.dialogLine },
-								"这个目录属于另一个工具（不是本插件建的），所以这里只做移动。")
+								"此操作会影响使用该目录的其他工具。")
 							: null,
 						createElement("div", { key: "t", style: styles.dialogLine },
 							"会话里的 skill 在启动时加载，移完要重启 DSH 才会消失。"),
@@ -4463,7 +4484,7 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
             return SKILL_LETTERS.includes(initial) ? initial : "";
         };
 
-        function SkillPanel({ data, error, busy, query, onQuery, root, onRoot, onOpen, onReveal, onRemove, onRefresh, view, onView }) {
+        function SkillPanel({ data, error, busy, query, onQuery, root, onRoot, onOpen, onReveal, onRemove, onRefresh, onRemoveBatch, onTrash, trashBusy, view, onView }) {
             const scrollRef = useRef(null);
             const alphabetRef = useRef(null);
             const letterAnimation = useRef(null);
@@ -4498,11 +4519,20 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
             };
             const pageSize = view.pageSize ?? 20;
             const roots = Array.isArray(data?.roots) ? data.roots : [];
-            const skills = data?.skills;
+            const hasCopies = Boolean(data?.copies?.length);
+            const copiesOnly = hasCopies && view.copiesOnly;
+            const skills = useMemo(() => {
+                if (!hasCopies || (!root && !copiesOnly)) return data?.skills;
+                const all = data.skills.concat(data.copies);
+                if (!copiesOnly) return all;
+                const originals = new Set(data.copies.map(row => row.copyOf));
+                return all.filter(row => row.copyOf || originals.has(row.id));
+            }, [data, root, copiesOnly]);
+            const sourceCount = group => copiesOnly ? skills.filter(row => row.root === group.id).length : group.found ?? group.count ?? 0;
             const needle = String(query ?? "").trim().toLowerCase();
             const total = data?.totals?.count ?? (Array.isArray(skills) ? skills.length : 0);
             const shown = useMemo(() => ((usageSort && !usage) || !Array.isArray(skills) ? [] : skills).filter(skill => (!root || skill.root === root)
-                && (!needle || `${skill.name} ${skill.description ?? ""} ${skill.origin ?? ""}`.toLowerCase().includes(needle)))
+                && (!needle || `${skill.name} ${skill.description ?? ""} ${skill.origin ?? ""} ${skill.dir ?? ""} ${skill.marketId ?? ""}`.toLowerCase().includes(needle)))
                 .sort((a, b) => {
                     if (usageSort) {
                         const left = getUsage(a), right = getUsage(b);
@@ -4599,19 +4629,28 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
                 else if (bounds.bottom > frame.bottom) rail.scrollTop += bounds.bottom - frame.bottom;
             }, [activeLetter]);
             const directoryErrors = roots.filter(group => group.error && group.error !== "missing");
-            return createElement("div", { style: { ...styles.skillPanel, flex: "1 1 auto", minHeight: 0 } }, [
-                createElement("div", { key: "header", style: styles.regHeader }, [
+            return createElement("div", { className: "omkt-skill-registered", style: { ...styles.skillPanel, flex: "1 1 0", minHeight: 0 } }, [
+                createElement("div", { key: "header", className: "omkt-skill-controls", style: styles.regHeader }, [
                     createElement(PageHeading, { key: "heading", title: "已注册 Skill", hint: "浏览本机技能与来源", actions: [
                         createElement("button", { key: "refresh", type: "button", className: "omkt-btn", style: { ...styles.textBtn, color: T.brand }, disabled: busy, onClick: () => { if (usageSort) refreshUsage(); onRefresh(); } }, busy ? "扫描中…" : "重新扫描"),
+                        createElement("button", { key: "remove-batch", type: "button", className: "omkt-btn", style: styles.button, disabled: busy || !rows.length || trashBusy, onClick: () => onRemoveBatch(rows) }, "批量移除"),
+                        createElement("button", { key: "trash", type: "button", className: "omkt-btn", style: styles.button, disabled: busy || trashBusy, onClick: onTrash }, trashBusy ? "读取中…" : "回收站"),
                         createElement("button", { key: "directories", type: "button", style: { ...styles.button, display: "inline-flex", gap: 8, alignItems: "center" }, "aria-expanded": view.directories, onClick: () => onView({ directories: !view.directories }) }, [createElement(UiIcon, { key: "icon", name: "folder" }), "技能目录"]),
                     ] }),
-                    data ? createElement("div", { key: "stats", style: styles.stats }, `${total} 个 Skill　 ${roots.length} 个来源　 ${data.duplicates ? `已合并 ${data.duplicates} 个重复副本` : ""}`) : null,
-                    createElement("div", { key: "hint", style: { ...styles.skillHint, padding: "9px 16px", gap: 10, borderRadius: 10, background: "rgba(69,102,233,.06)", border: `1px solid ${T.line}`, fontSize: 15 } }, [createElement(UiIcon, { key: "icon", name: "info" }), "Skill 在新会话启动时加载；新增或移除后需重启 DSH。"]),
+                    data ? createElement("div", { key: "stats", style: { ...styles.stats, ...styles.toolbar } }, [
+                        copiesOnly ? `重复项 · ${skills.length} 份安装，文件内容可能不同`
+                            : `${total} 个 Skill　 ${roots.length} 个来源　 ${data.duplicates ? `已合并 ${data.duplicates} 个重复副本` : ""}`,
+                        hasCopies ? createElement("button", { key: "copies", type: "button", style: { ...styles.textBtn, color: T.brand, padding: 0 },
+                            "aria-pressed": Boolean(copiesOnly), onClick: () => { resetScroll(); if (!copiesOnly) onRoot(""); onView({ copiesOnly: !copiesOnly, page: 0 }); } },
+                            copiesOnly ? "返回全部技能" : "查看重复项") : null,
+                        createElement("span", { key: "restart", className: "omkt-skill-restart" }, "更改后需重启 DSH"),
+                    ]) : null,
+                    createElement("div", { key: "hint", className: "omkt-skill-notice", style: { ...styles.skillHint, padding: "9px 16px", gap: 10, borderRadius: 10, background: "rgba(69,102,233,.06)", border: `1px solid ${T.line}`, fontSize: 15 } }, [createElement(UiIcon, { key: "icon", name: "info" }), "Skill 在新会话启动时加载；新增或移除后需重启 DSH。"]),
                     createElement("div", { key: "filters", className: "omkt-reg-filters", style: styles.toolbar }, [
                         createElement(SearchField, { key: "search", value: query, onChange: value => { onQuery(value); setPage(0); }, label: "搜索 skill", placeholder: "搜索 Skill 名称或用途…", style: { flex: "1 1 240px" } }),
                         createElement("select", { key: "source", className: "omkt-select", style: styles.select, value: root, "aria-label": "按来源筛选 skill", onChange: event => changeRoot(event.target.value) }, [
                             createElement("option", { key: "all", value: "" }, "全部来源"),
-                            ...roots.map(group => createElement("option", { key: group.id, value: group.id }, `${group.label}（${group.found ?? group.count}）`)),
+                            ...roots.map(group => createElement("option", { key: group.id, value: group.id }, `${group.label}（${sourceCount(group)}）`)),
                         ]),
                         createElement("select", { key: "order", className: "omkt-select", style: styles.select, value: view.order, "aria-label": "Skill 排序", onChange: event => {
                             if (!usageSort) clearUsage();
@@ -4623,15 +4662,15 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
                             createElement("option", { key: "usage-count", value: "usage-count" }, "使用次数最多"),
                             createElement("option", { key: "usage-recent", value: "usage-recent" }, "最近使用"),
                         ]),
+                        !usageSort && firstIndex.size ? createElement("select", { key: "letter-select", className: "omkt-select omkt-skill-letter-select", style: styles.select, "aria-label": "按字母跳转", value: activeLetter, onChange: event => jumpToLetter(event.target.value) }, [
+                            createElement("option", { key: "placeholder", value: "", disabled: true }, "按字母跳转"),
+                            ...SKILL_LETTERS.filter(letter => firstIndex.has(letter)).map(letter => createElement("option", { key: letter, value: letter }, letter)),
+                        ]) : null,
                     ]),
-                    !usageSort && firstIndex.size ? createElement("select", { key: "letter-select", className: "omkt-select omkt-skill-letter-select", style: styles.select, "aria-label": "按字母跳转", value: activeLetter, onChange: event => jumpToLetter(event.target.value) }, [
-                        createElement("option", { key: "placeholder", value: "", disabled: true }, "按字母跳转"),
-                        ...SKILL_LETTERS.filter(letter => firstIndex.has(letter)).map(letter => createElement("option", { key: letter, value: letter }, letter)),
-                    ]) : null,
                     usageSort ? createElement("div", { key: "usage-scope", style: styles.stats }, "按近 7 天保留的本机记录统计，包含成功加载和斜杠引用；同名 Skill 共用统计。") : null,
                     createElement("div", { key: "sources", style: styles.toolbar }, [
-                        createElement("button", { key: "all", type: "button", style: { ...styles.sourceMiniBtn, fontSize: 15, borderRadius: 18, padding: "4px 16px", ...(!root ? { background: MCP_SOFT, color: T.brand } : {}) }, "aria-pressed": !root, onClick: () => changeRoot("") }, `全部 ${total}`),
-                        ...roots.slice().sort((a,b) => Number(a.id === "plugin") - Number(b.id === "plugin")).map(group => createElement("button", { key: group.id, type: "button", style: { ...styles.sourceMiniBtn, fontSize: 15, borderRadius: 18, padding: "4px 16px", ...(root === group.id ? { background: MCP_SOFT, color: T.brand } : {}) }, "aria-pressed": root === group.id, onClick: () => changeRoot(group.id) }, `${group.label} ${group.found ?? group.count ?? 0}`)),
+                        createElement("button", { key: "all", type: "button", style: { ...styles.sourceMiniBtn, fontSize: 15, borderRadius: 18, padding: "4px 16px", ...(!root ? { background: MCP_SOFT, color: T.brand } : {}) }, "aria-pressed": !root, onClick: () => changeRoot("") }, `全部 ${copiesOnly ? skills.length : total}`),
+                        ...roots.slice().sort((a,b) => Number(a.id === "plugin") - Number(b.id === "plugin")).map(group => createElement("button", { key: group.id, type: "button", style: { ...styles.sourceMiniBtn, fontSize: 15, borderRadius: 18, padding: "4px 16px", ...(root === group.id ? { background: MCP_SOFT, color: T.brand } : {}) }, "aria-pressed": root === group.id, onClick: () => changeRoot(group.id) }, `${group.label} ${sourceCount(group)}`)),
                     ]),
                 ]),
                 error ? createElement("div", { key: "error", role: "alert", style: styles.error }, error) : null,
@@ -4645,7 +4684,7 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
                         ]))) : null,
                     usageSort && !usage ? createElement("div", { key: "usage-status", role: usageError ? "alert" : "status", style: usageError ? styles.error : styles.emptyBox }, usageError ? `读取 Skill 使用记录失败：${usageError}` : "正在读取 Skill 使用记录…")
                     : shown.length ? createElement("div", { key: "list", className: "omkt-skill-list" }, [createElement(RegistryColumns, { key: "columns", skill: true, skillMetric: usageSort ? (view.order === "usage-count" ? "使用次数" : "最近使用") : "文件" }), ...rows.map(skill => createElement(SkillCard, { key: `${skill.root}:${skill.dir}`, skill, initial: usageSort ? undefined : skillIndexLetter(skill), rootLabel: rootLabelOf(data, skill.root), usageLabel: usageSort ? usageLabel(skill) : undefined, busy, onOpen, onReveal, onRemove }))])
-                    : data ? createElement("div", { key: "empty", style: styles.emptyBox }, needle ? "没有匹配的 Skill。" : "当前来源没有独有的 Skill。") : null,
+                    : data ? createElement("div", { key: "empty", style: styles.emptyBox }, needle ? "没有匹配的 Skill。" : copiesOnly ? "当前来源没有重复项。" : "当前来源没有 Skill。") : null,
                 ]),
                 !usageSort && firstIndex.size ? createElement("nav", { key: "letters", ref: alphabetRef, className: "omkt-skill-alphabet", "aria-label": "按字母跳转" }, SKILL_LETTERS.map(letter => createElement("button", {
                     key: letter, type: "button", disabled: !firstIndex.has(letter), title: `跳转到 ${letter}`, "aria-current": letter === activeLetter ? "true" : undefined,
@@ -4853,6 +4892,7 @@ function Section({ close }) {
 		const [skillMarketPageSize, setSkillMarketPageSize] = useState(20);
 			const [skillMarketInstalling, setSkillMarketInstalling] = useState("");
 			const [skillBatch, setSkillBatch] = useState(null);
+            const [trashBusy, setTrashBusy] = useState(false);
             const [installRoot, setInstallRoot] = useState("plugin");
 			const skillsRequest = useRef(0);
             const skillMarketInstalled = useMemo(() => skills?.installedByRoot?.[installRoot] ?? skills?.installedMarketIds ?? (skills?.skills ?? []).map(row => row.marketId).filter(Boolean), [skills, installRoot]);
@@ -4966,6 +5006,7 @@ function Section({ close }) {
                     if (id !== skillsRequest.current) return;
                     if (!Array.isArray(body?.skills)) throw new Error("技能列表响应缺少 skills 数组");
                     setSkills(body);
+                    if (!body.copies?.length) setSkillRegistryView(previous => previous.copiesOnly ? { ...previous, copiesOnly: false, page: 0 } : previous);
                     setSkillsError("");
                 } catch (err) {
                     if (id !== skillsRequest.current) return;
@@ -5087,7 +5128,28 @@ function Section({ close }) {
                 setSkillBatch({ action, items: items.map(row => action === "rollback" ? { ...row, reason: null } : row) });
             }
 
+            async function openSkillTrash() {
+                setTrashBusy(true);
+                setSkillNote("");
+                try {
+                    const { items } = await api("/skills/trash", { timeoutMs: 120000 });
+                    setSkillBatch({ action: "restore", items });
+                } catch (error) {
+                    setSkillNote("读取回收站失败：" + error.message);
+                } finally {
+                    setTrashBusy(false);
+                }
+            }
+
             async function applySkillItem(item, batch) {
+                if (batch.action === "restore" || batch.action === "remove") {
+                    const result = await api("/skills/" + batch.action, { method: "POST", timeoutMs: 120000,
+                        body: JSON.stringify({ id: item.id, registrationId: item.registrationId, confirm: true }) });
+                    const removing = batch.action === "remove";
+                    const destination = removing ? result.trashedTo : result.dir;
+                    if (!result.ok || !destination || (!removing && result.id !== item.id)) throw new Error(result.error || "技能操作结果无效");
+                    return { ...result, message: (removing ? "已移到回收目录 " : "已恢复到 ") + destination + (result.warning ? "。" + result.warning : "") };
+                }
                 if (batch.action === "install") {
                     const result = await api("/skills/market/install", { method: "POST", timeoutMs: 300000,
                         body: JSON.stringify({ id: item.id, root: batch.root, commit: batch.commit ?? (/^[a-f0-9]{40}$/i.test(item.install?.ref) ? item.install.ref : undefined) }) });
@@ -5103,7 +5165,7 @@ function Section({ close }) {
             async function finishSkillBatch(done, batch, summary) {
                 setSkillNote(summary);
                 setUpdateChecks(before => {
-                    if (batch.action === "install" || !before.skill?.result) return { ...before, skill: null };
+                    if (["install", "restore", "remove"].includes(batch.action) || !before.skill?.result) return { ...before, skill: null };
                     const report = before.skill.result;
                     const changed = new Map(done.map(({ item, result }) => [item.id, result]));
                     const actions = report.actions.flatMap(row => {
@@ -5208,7 +5270,7 @@ function Section({ close }) {
 				try {
 					const out = await api("/skills/remove", {
 						method: "POST",
-						body: JSON.stringify({ id: skill.id ?? skill.name, confirm: true }),
+						body: JSON.stringify({ id: skill.id ?? skill.name, registrationId: skill.registrationId, confirm: true }),
 					});
 					if (out?.ok) {
 						setSkillNote(`已移到回收目录：${out.trashedTo ?? ""}${out.warning ? `。${out.warning}` : ""}`);
@@ -7066,6 +7128,8 @@ function Section({ close }) {
 						onOpen: setSkillTarget,
 						onReveal: doRevealSkill,
 						onRemove: setSkillRemove,
+                        onRemoveBatch: rows => setSkillBatch({ action: "remove", items: rows.map(row => ({ ...row, rootLabel: rootLabelOf(skills, row.root) })) }),
+                        onTrash: openSkillTrash, trashBusy,
 						onRefresh: () => { void loadSkills({ refresh: true }).catch(() => { /* loadSkills renders the scan error */ }); },
 					}),
 				]) : null,

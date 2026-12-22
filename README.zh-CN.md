@@ -7,7 +7,7 @@
 <p align="center">中文 | <a href="README.md">English</a></p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.2.0-4d6bfe" alt="version 1.2.0"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.3.0-4d6bfe" alt="version 1.3.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -94,6 +94,12 @@ MCP 和 Skill 页面分别提供「检查 MCP 更新」与「检查 Skill 更新
 **Skill 在会话启动时由宿主加载。** 新增或移除后需重启 DSH，并在新会话中使用；已注册列表不表示当前会话已经加载，也没有 Skill 启用开关。
 
 GitHub 仓库条目可点击「查看技能」，选择包含 SKILL.md 的目录后安装。安装使用查看目录时的提交。收录中断会保留已有条目，重新收录前的索引备份位于同一目录的 skills-index.json.bak。
+
+### 管理重复项与回收站
+
+打开「Skill」的「已注册」列表，选择来源可查看该目录的全部安装。点击「查看重复项」可核对各份安装。合并依据为市场标识或本地名称和描述，同组文件可能不同。
+
+点击「批量移除」，勾选本页要移除的目录并确认。操作会影响使用这些目录的工具。打开「回收站」后按名称、目录或来源筛选，核对恢复路径并确认。目标已存在、内容发生变化或同一来源已重新安装时，插件会停止该项并说明原因。含链接、特殊文件、超过 10000 个文件或 128 MiB 的条目需手动核对。操作后重启 DSH。
 
 ### 批量安装、更新与回滚
 
