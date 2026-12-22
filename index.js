@@ -6,11 +6,11 @@ import { readFileSync as readReleaseFile } from "node:fs";
   const manifestUrl = new URL("./package.json", import.meta.url);
   try {
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
-    if (manifest.version !== "1.1.0") throw new Error("package.json version does not match the host");
+    if (manifest.version !== "1.2.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "427c331cdadce6b7b901abdabd8adca46d4d6e60b108484ed69759d8856bf887") throw new Error("client/client.js does not match the host");
+    if (digest !== "1b7855b3e29cee474c4be055e48f5fdcd505751d1b8225b4c589517d71b39b4c") throw new Error("client/client.js does not match the host");
   } catch (cause) {
-    throw new Error("dsh-overall-mcp 1.1.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
+    throw new Error("dsh-overall-mcp 1.2.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
 }
 
@@ -5150,6 +5150,23 @@ import fs4 from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import path5 from "node:path";
 
+// lib/concurrency.js
+async function mapLimited(items, limit, worker) {
+  const list = [...items];
+  const results = new Array(list.length);
+  let next = 0;
+  const width = Math.max(1, Math.min(limit, list.length));
+  await Promise.all(Array.from({ length: width }, async () => {
+    for (; ; ) {
+      const index = next;
+      next += 1;
+      if (index >= list.length) return;
+      results[index] = await worker(list[index], index);
+    }
+  }));
+  return results;
+}
+
 // lib/skills.js
 import os2 from "node:os";
 import path4 from "node:path";
@@ -5213,7 +5230,7 @@ async function readSkillIconFile(dir, relative, fs7, limit) {
     await handle.close();
   }
 }
-async function skillIconMeta(meta, dir, fs7) {
+async function skillIconMeta(meta, dir, fs7, inventoryOnly) {
   const issueText = (error) => error.code ? `\u8BFB\u53D6\u6280\u80FD\u56FE\u6807\u5931\u8D25\uFF1A${error.code}` : error.message;
   const issues = [];
   let icon = declaredIcon(meta) ?? declaredIcon(meta.metadata);
@@ -5225,7 +5242,7 @@ async function skillIconMeta(meta, dir, fs7) {
   let marketVersionIssue;
   let installedPage;
   const candidates = publisherIcons(meta.homepage, meta.metadata?.homepage, meta.repository, meta.metadata?.repository);
-  if (!icon) {
+  if (!inventoryOnly && !icon) {
     const rawPath = meta.icon ?? meta.logo ?? meta.metadata?.icon ?? meta.metadata?.logo;
     const relative = typeof rawPath === "string" && !/^[a-z][a-z0-9+.-]*:\/\//i.test(rawPath) ? rawPath.trim().replace(/^\.\//, "") : "";
     try {
@@ -5395,13 +5412,15 @@ async function measure(dir, fs7, signal) {
   let files = 0;
   let bytes = 0;
   const queue = [dir];
+  const issues = [];
   while (queue.length > 0 && files < MAX_FILES_PER_SKILL) {
     signal?.throwIfAborted();
     const current = queue.shift();
     let entries;
     try {
       entries = await fs7.readdir(current, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      issues.push(`${current} \u8BFB\u53D6\u5931\u8D25\uFF1A${error.message}`);
       continue;
     }
     for (const entry of entries) {
@@ -5417,13 +5436,14 @@ async function measure(dir, fs7, signal) {
       try {
         const stat = await fs7.stat(full);
         bytes += stat?.size ?? 0;
-      } catch {
+      } catch (error) {
+        issues.push(`${full} \u5C5E\u6027\u8BFB\u53D6\u5931\u8D25\uFF1A${error.message}`);
       }
     }
   }
-  return { files, bytes };
+  return { files, bytes, issues };
 }
-async function readRoot(root, fs7, signal) {
+async function readRoot(root, fs7, signal, inventoryOnly) {
   signal?.throwIfAborted();
   const out = { ...root, skills: [], bytes: 0, error: null };
   let entries;
@@ -5434,7 +5454,7 @@ async function readRoot(root, fs7, signal) {
     return out;
   }
   const dirs = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
-  for (const name2 of dirs) {
+  const results = await mapLimited(dirs, 8, async (name2) => {
     signal?.throwIfAborted();
     const dir = path4.join(root.dir, name2);
     let file = path4.join(dir, SKILL_FILE);
@@ -5445,29 +5465,32 @@ async function readRoot(root, fs7, signal) {
         text = await fs7.readFile(file, "utf8");
       } catch (error) {
         if (error?.code !== "ENOENT") throw error;
-        const files2 = await fs7.readdir(dir, { withFileTypes: true });
-        const manifest = findSkillManifest(files2.filter((entry) => entry.isFile()).map((entry) => entry.name));
-        if (!manifest) continue;
+        const files = await fs7.readdir(dir, { withFileTypes: true });
+        const manifest = findSkillManifest(files.filter((entry) => entry.isFile()).map((entry) => entry.name));
+        if (!manifest) return;
         file = path4.join(dir, manifest);
         text = await fs7.readFile(file, "utf8");
       }
     } catch (error) {
       if (error?.code !== "ENOENT") {
-        const issue = `${name2}/${SKILL_FILE} \u8BFB\u53D6\u5931\u8D25\uFF1A${String(error?.message ?? error)}`;
-        out.error = out.error ? `${out.error}\uFF1B${issue}` : issue;
+        return { issue: `${name2}/${SKILL_FILE} \u8BFB\u53D6\u5931\u8D25\uFF1A${String(error?.message ?? error)}` };
       }
-      continue;
+      return;
     }
-    try {
-      const stat = await fs7.stat(file);
-      modifiedAt = stat?.mtime ? stat.mtime.toISOString() : null;
-    } catch {
-      modifiedAt = null;
+    let issue;
+    if (!inventoryOnly) {
+      try {
+        const stat = await fs7.stat(file);
+        modifiedAt = stat?.mtime ? stat.mtime.toISOString() : null;
+      } catch (error) {
+        issue = `${name2}/${SKILL_FILE} \u5C5E\u6027\u8BFB\u53D6\u5931\u8D25\uFF1A${String(error?.message ?? error)}`;
+      }
     }
     const meta = parseFrontmatter(text);
-    const { files, bytes } = await measure(dir, fs7, signal);
-    out.bytes += bytes;
-    out.skills.push({
+    const { issues: issues2 = [], ...size } = inventoryOnly ? {} : await measure(dir, fs7, signal);
+    if (issue) issues2.unshift(issue);
+    signal?.throwIfAborted();
+    const skill = {
       id: `${root.id}:${name2}`,
       root: root.id,
       name: typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : name2,
@@ -5478,15 +5501,27 @@ async function readRoot(root, fs7, signal) {
       license: typeof meta.license === "string" ? meta.license.trim() : "",
       author: typeof meta.author === "string" ? meta.author.trim() : "",
       homepage: typeof meta.homepage === "string" ? meta.homepage.trim() : "",
-      ...await skillIconMeta(meta, dir, fs7),
+      ...await skillIconMeta(meta, dir, fs7, inventoryOnly),
       tools: typeof meta.tools === "string" ? meta.tools.trim() : "",
       toolsOff: meta["disable-model-invocation"] === "true",
-      files,
-      bytes,
+      ...size,
       modifiedAt,
       dir
-    });
+    };
+    return { skill, issue: issues2.join("\uFF1B") };
+  });
+  signal?.throwIfAborted();
+  const issues = [];
+  for (const result of results) {
+    if (!result) continue;
+    if (result.issue) issues.push(result.issue);
+    const { skill } = result;
+    if (!skill) continue;
+    if (inventoryOnly && skill.iconIssue) issues.push(skill.dirName + "\uFF1A" + skill.iconIssue);
+    if (!inventoryOnly) out.bytes += skill.bytes;
+    out.skills.push(skill);
   }
+  if (issues.length) out.error = issues.join("\uFF1B");
   return out;
 }
 function originOf(meta) {
@@ -5499,11 +5534,11 @@ function originOf(meta) {
   }
   return "";
 }
-async function readSkills({ dshHome, home: home2, roots, fs: fs7, signal, includeMarketInstallations = false, now = () => Date.now() } = {}) {
+async function readSkills({ dshHome, home: home2, roots, fs: fs7, signal, includeMarketInstallations = false, inventoryOnly = false, now = () => Date.now() } = {}) {
   const impl = fs7 ?? (await import("node:fs")).promises;
   const wanted = roots ?? skillRoots({ dshHome, home: home2 });
   const groups = [];
-  for (const root of wanted) groups.push(await readRoot(root, impl, signal));
+  for (const root of wanted) groups.push(await readRoot(root, impl, signal, inventoryOnly));
   const seen = /* @__PURE__ */ new Set();
   const skills = [];
   const shadowed = /* @__PURE__ */ new Map();
@@ -5538,13 +5573,15 @@ async function readSkills({ dshHome, home: home2, roots, fs: fs7, signal, includ
       count: skills.filter((skill) => skill.root === group.id).length,
       found: group.skills.length,
       folded: shadowed.get(group.id) ?? 0,
-      bytes: group.bytes,
+      ...!inventoryOnly && { bytes: group.bytes },
       error: group.error
     })),
     totals: {
       count: skills.length,
-      files: skills.reduce((sum, skill) => sum + skill.files, 0),
-      bytes: skills.reduce((sum, skill) => sum + skill.bytes, 0)
+      ...!inventoryOnly && {
+        files: skills.reduce((sum, skill) => sum + skill.files, 0),
+        bytes: skills.reduce((sum, skill) => sum + skill.bytes, 0)
+      }
     },
     scannedAt: new Date(now()).toISOString()
   };
@@ -7373,10 +7410,12 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
   let metricAuth = metricsAuthKey();
   const METRIC_TTL_MS = 5 * 6e4;
   const metricIdentity = (item) => JSON.stringify([item.source, item.owner ?? "", item.install?.owner ?? "", item.install?.repo ?? "", item.install?.slug ?? item.name]);
+  let metricsRevision = 0;
   function applyMetrics(items) {
+    if (!metricCache.size) return items;
     return items.map((item) => {
       const saved = metricCache.get(item.id);
-      return saved?.identity === metricIdentity(item) ? { ...item, ...saved.values, metrics: { at: saved.at, stale: Boolean(saved.error) || Date.now() - Date.parse(saved.at) >= METRIC_TTL_MS, ...saved.error ? { error: saved.error } : {} } } : item;
+      return saved && saved.identity === metricIdentity(item) ? { ...item, ...saved.values, metrics: { at: saved.at, stale: Boolean(saved.error) || Date.now() - Date.parse(saved.at) >= METRIC_TTL_MS, ...saved.error ? { error: saved.error } : {} } } : item;
     });
   }
   async function metrics({ items = [], refresh = false } = {}) {
@@ -7433,6 +7472,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
           const partialError = missing.length ? `\u6765\u6E90\u672A\u8FD4\u56DE${missing.map((key) => key === "downloads" ? "\u4E0B\u8F7D\u91CF" : "Star").join("\u3001")}\uFF0C\u4FDD\u7559\u4E0A\u6B21\u6570\u5B57` : null;
           if (metricRevision.get(item.id) === revision) {
             metricCache.delete(item.id);
+            metricsRevision++;
             metricCache.set(item.id, { values: { ...saved?.values, ...values }, identity, at: (/* @__PURE__ */ new Date()).toISOString(), ...partialError ? { error: partialError } : {} });
             while (metricCache.size > 2e3) {
               const oldest = metricCache.keys().next().value;
@@ -7448,6 +7488,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
           const latest = metricCache.get(item.id);
           const current = latest?.identity === identity ? latest : saved;
           if (metricRevision.get(item.id) === revision) {
+            metricsRevision++;
             metricCache.set(item.id, { values: current?.values ?? {}, identity, at: current?.at ?? item.lastSeen ?? null, error: String(error.message ?? error) });
             while (metricCache.size > 2e3) {
               const oldest = metricCache.keys().next().value;
@@ -7604,7 +7645,9 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
       }
     }
   }
-  return { list, install, repositorySkills, metrics, applyMetrics, checkInstalledUpdates, sources: SKILL_MARKET_SOURCES };
+  return { list, install, repositorySkills, metrics, applyMetrics, get metricsRevision() {
+    return metricsRevision;
+  }, checkInstalledUpdates, sources: SKILL_MARKET_SOURCES };
 }
 var _internal = { skillhubItem, clawhubItem, frontmatter: parseFrontmatter, parseRepoRef };
 
@@ -8191,16 +8234,20 @@ function needsSkillWalk(doc, { force = false, ...freshness } = {}) {
   if (doc.complete !== true) return true;
   return skillIndexFreshness(doc, freshness).stale;
 }
-function skillIndexSummary(doc, { now = Date.now, ttlMs = SKILL_INDEX_TTL_MS } = {}) {
+function skillIndexSummary(doc, { now = Date.now, ttlMs = SKILL_INDEX_TTL_MS, countsCache } = {}) {
   const rows = Array.isArray(doc?.rows) ? doc.rows : [];
-  const counts = {};
-  for (const row of rows) counts[row.source] = (counts[row.source] ?? 0) + 1;
+  let counts = countsCache?.get(rows);
+  if (!counts) {
+    counts = {};
+    for (const row of rows) counts[row.source] = (counts[row.source] ?? 0) + 1;
+    countsCache?.set(rows, counts);
+  }
   const { at, ageMs, stale } = skillIndexFreshness(doc, { now, ttlMs });
   const cursors = normalizeCursors(doc?.cursors);
   const modes = normalizeModes(doc?.modes);
   return {
     rows: rows.length,
-    counts,
+    counts: { ...counts },
     at,
     ageMs,
     stale,
@@ -8251,6 +8298,10 @@ var bucketRules = [
   ["dev", /\b(?:code|coding|development|developer|git|github|typescript|python|rust|java|cli|debugging|deployment|docker|refactor|security)\b|编程|代码|开发|调试/iu]
 ];
 var marketRowInfo = /* @__PURE__ */ new WeakMap();
+function searchText(row, info) {
+  const topics = Array.isArray(row.topics) ? row.topics.join(" ") : "";
+  return [info.name, info.title, row.summary, row.category, topics, row.owner, row.install?.owner, row.install?.repo].join(" ").toLowerCase();
+}
 function infoFor(row) {
   let info = marketRowInfo.get(row);
   if (info) return info;
@@ -8262,14 +8313,14 @@ function infoFor(row) {
   info = {
     name: name2,
     title,
-    text: [name2, title, row.summary, row.category, topics, row.owner, row.install?.owner, row.install?.repo].join(" ").toLowerCase(),
+    text: null,
     category: category ?? classify(topics) ?? classify(name2 + " " + title) ?? classify(row.summary ?? "") ?? "other"
   };
   marketRowInfo.set(row, info);
   return info;
 }
 var titleOrder = new Intl.Collator(void 0, { sensitivity: "base", numeric: true });
-function querySkillRows(rows, { query = "", source = "all", category = "all", sort = "default", offset = 0, limit = 20 } = {}) {
+function rankSkillRows(rows, { query = "", source = "all", category = "all", sort = "default" }) {
   const search = skillMarketSearch(query);
   const term = search.query.toLowerCase();
   const wanted = source && source !== "all" ? String(source) : null;
@@ -8280,7 +8331,7 @@ function querySkillRows(rows, { query = "", source = "all", category = "all", so
     if (wanted && row.source !== wanted) continue;
     const info = infoFor(row);
     const exactCollection = Boolean(search.collection && row.collection === search.collection);
-    if (term && !exactCollection && !info.text.includes(term)) continue;
+    if (term && !exactCollection && !(info.text ??= searchText(row, info)).includes(term)) continue;
     categories[info.category] = (categories[info.category] ?? 0) + 1;
     if (category !== "all" && info.category !== category) continue;
     matches.push({ row, info, exactCollection });
@@ -8305,6 +8356,9 @@ function querySkillRows(rows, { query = "", source = "all", category = "all", so
       deferredSkillHub = rest.length;
     }
   }
+  return { ranked, deferredSkillHub, categories };
+}
+function skillPage({ ranked, deferredSkillHub, categories }, { limit = 20, offset = 0 }) {
   const size = Math.min(Math.max(Math.floor(Number(limit) || 20), 1), 200);
   const requested = Math.floor(Math.max(0, Number(offset) || 0) / size) * size;
   const last = Math.floor(Math.max(0, ranked.length - 1) / size) * size;
@@ -8317,9 +8371,30 @@ function querySkillRows(rows, { query = "", source = "all", category = "all", so
     })),
     matched: ranked.length,
     ...deferredSkillHub ? { deferredSkillHub } : {},
-    categories,
+    categories: { ...categories },
     offset: start,
     limit: size
+  };
+}
+function querySkillRows(rows, options = {}) {
+  return skillPage(rankSkillRows(rows, options), options);
+}
+function createSkillQuery(rows, market) {
+  let last;
+  return (live, options) => {
+    const { source = "all", query = "", category = "all", sort = "default" } = options;
+    const key = JSON.stringify([source, query, category, sort, sort === "name" ? null : market.metricsRevision]);
+    const hit = last?.key === key && last.live.length === live.length && live.every((row, i) => row === last.live[i]);
+    if (!hit) {
+      const selected = source === "all" ? rows : rows.filter((row) => row.source === source);
+      const combined = live.length ? selected.concat(live) : selected;
+      const available = source === "all" || source === "github" ? withFeaturedGithubSkills(combined) : combined;
+      const candidates = sort === "name" ? available : market.applyMetrics(available);
+      last = { key, live: live.slice(), result: rankSkillRows(candidates, options) };
+    }
+    const page = skillPage(last.result, options);
+    page.items = market.applyMetrics(page.items);
+    return page;
   };
 }
 
@@ -9576,21 +9651,6 @@ async function apply(ctx) {
     } catch {
     }
   }
-  async function mapLimited(items, limit, worker) {
-    const list = [...items];
-    const results = new Array(list.length);
-    let next = 0;
-    const width = Math.max(1, Math.min(limit, list.length));
-    await Promise.all(Array.from({ length: width }, async () => {
-      for (; ; ) {
-        const index = next;
-        next += 1;
-        if (index >= list.length) return;
-        results[index] = await worker(list[index], index);
-      }
-    }));
-    return results;
-  }
   async function connectEnabled() {
     const enabled = registry.servers.filter((entry) => entry.enabled !== false);
     const names = [...new Set(enabled.map((entry) => entry.name))];
@@ -9786,9 +9846,31 @@ async function apply(ctx) {
   const SKILLS_TTL_MS = 6e4;
   let skillsCache = null;
   let skillsCacheAt = 0;
+  let skillsPending = null;
+  function invalidateSkills() {
+    skillsCache = null;
+    skillsPending = null;
+  }
   async function skillsPayload({ refresh = false } = {}) {
     const now = Date.now();
     if (!refresh && skillsCache && now - skillsCacheAt < SKILLS_TTL_MS) return skillsCache;
+    if (!refresh && skillsPending) return skillsPending;
+    invalidateSkills();
+    const pending = scanRegisteredSkills();
+    skillsPending = pending;
+    try {
+      const answer = await pending;
+      if (pending === skillsPending) {
+        skillsCache = answer;
+        skillsCacheAt = Date.now();
+      }
+      log?.debug?.(`overall-mcp: skill scan rows=${answer.totals.count} files=${answer.totals.files} ms=${Date.now() - now}`);
+      return answer;
+    } finally {
+      if (pending === skillsPending) skillsPending = null;
+    }
+  }
+  async function scanRegisteredSkills() {
     const answer = await readSkills({ dshHome: path8.dirname(dataDir()) });
     const needsPage = new Set(answer.skills.filter((row) => !row.pageUrl && row.marketId?.startsWith("skillhub:")).map((row) => row.marketId));
     if (needsPage.size) {
@@ -9806,8 +9888,6 @@ async function apply(ctx) {
         if (!row.pageUrl && pages.has(row.marketId)) row.pageUrl = pages.get(row.marketId);
       }
     }
-    skillsCache = answer;
-    skillsCacheAt = now;
     return answer;
   }
   async function revealSkill(id) {
@@ -9845,13 +9925,12 @@ async function apply(ctx) {
       return { ok: false, status: 500, error: String(err?.message ?? err) };
     }
     if (!out.ok) {
-      if (out.dest) skillsCache = null;
+      if (out.dest) invalidateSkills();
       const error = out.dest ? `${out.error}\u3002\u6062\u590D\u526F\u672C\uFF1A${out.dest}` : out.error;
       emit({ kind: "skill-remove", id, ok: false, error });
       return { ok: false, status: out.status ?? 500, error, ...out.dest ? { trashedTo: out.dest } : {} };
     }
-    skillsCache = null;
-    skillsCacheAt = 0;
+    invalidateSkills();
     if (out.warning) emit({ kind: "skill-remove", id, ok: true, warning: out.warning });
     return { ok: true, dir: skill.dir, trashedTo: out.dest, name: skill.name, warning: out.warning };
   }
@@ -9884,6 +9963,9 @@ async function apply(ctx) {
     return marketInstance;
   }
   const skillIndexFile = path8.join(dir, SKILL_INDEX_FILE);
+  const skillQueries = /* @__PURE__ */ new WeakMap();
+  const countsCache = /* @__PURE__ */ new WeakMap();
+  let indexPending = null;
   let skillIndexDoc = null;
   let skillIndexLoaded = false;
   let skillIndexKnownStamp = null;
@@ -9895,6 +9977,16 @@ async function apply(ctx) {
   let skillWalkWriteError = null;
   async function readSkillIndex() {
     if (skillWalk && skillIndexLoaded) return skillIndexDoc;
+    if (indexPending) return indexPending;
+    indexPending = loadSkillIndex();
+    try {
+      return await indexPending;
+    } finally {
+      indexPending = null;
+    }
+  }
+  async function loadSkillIndex() {
+    const started = Date.now();
     const stamp = await skillIndexFileStamp();
     if (skillIndexLoaded && (skillIndexDoc || !skillIndexDamaged) && stamp === skillIndexKnownStamp) return skillIndexDoc;
     const { doc, damaged } = await readSkillIndexDocument(skillIndexFile, (file, enc) => fs6.readFile(file, enc));
@@ -9902,6 +9994,7 @@ async function apply(ctx) {
     skillIndexDamaged = damaged;
     skillIndexLoaded = true;
     skillIndexKnownStamp = stamp;
+    log?.debug?.(`overall-mcp: skill index read rows=${doc?.rows.length ?? 0} ms=${Date.now() - started}`);
     if (damaged) log?.warn?.(`overall-mcp: skill index damaged: ${damaged}`);
     return skillIndexDoc;
   }
@@ -9941,10 +10034,10 @@ async function apply(ctx) {
     stop.controller.abort();
     return true;
   }
-  async function skillIndexState() {
-    const doc = await skillIndexPayload();
+  async function skillIndexState({ panel = false } = {}) {
+    const doc = panel ? null : await skillIndexPayload();
     return {
-      ...skillIndexSummary(doc ?? {}),
+      ...!panel && skillIndexSummary(doc ?? {}, { countsCache }),
       walking: skillWalk !== null,
       progress: skillWalkProgress,
       ended: skillWalkEnded,
@@ -10084,12 +10177,14 @@ async function apply(ctx) {
     return skillWalk;
   }
   async function skillMarketPayload({ source = "all", query = "", category = "all", sort = "default", limit = 20, offset = 0, refresh = false } = {}) {
-    const auth = await refreshGithubAuth();
     const index = await skillIndexPayload();
+    const needsGithub = source === "all" || source === "official" || !index && source === "github";
+    const auth = needsGithub ? await refreshGithubAuth() : githubAuthStatus();
     const options = { source, query, category, sort, limit, offset };
+    const summary = index ? skillIndexSummary(index, { countsCache }) : null;
     let out;
     if (index) {
-      out = await indexedSkillMarket(index, { ...options, refresh });
+      out = await indexedSkillMarket(index, summary, { ...options, refresh });
     } else {
       const listing = await marketFor().list({ source, query, limit: 60, refresh });
       const { items: items2, ...page } = querySkillRows(marketFor().applyMetrics(listing.items), options);
@@ -10105,7 +10200,6 @@ async function apply(ctx) {
       iconCandidates: publisherIcons(item.homepage, item.pageUrl, item.repository)
     }));
     for (const item of items) marketIndex.set(item.id, item);
-    const summary = index ? skillIndexSummary(index) : null;
     return {
       ...out,
       items,
@@ -10132,15 +10226,19 @@ async function apply(ctx) {
       walkWriteError: skillWalkWriteError
     };
   }
-  async function indexedSkillMarket(index, options) {
+  async function indexedSkillMarket(index, summary, options) {
     const { source, refresh } = options;
-    const summary = skillIndexSummary(index);
     const wanted = source && source !== "all" ? [source] : [...SKILL_MARKET_SOURCES];
     const live = await Promise.all(SKILL_LIVE_REPO_SOURCES.filter((id) => wanted.includes(id)).map((id) => marketFor().list({ source: id, limit: 60, refresh })));
     const liveSources = new Map(live.flatMap((result) => result.sources.map((row) => [row.id, row])));
-    const heldRows = index.rows.concat(live.flatMap((result) => result.items));
-    const rows = wanted.includes("github") ? withFeaturedGithubSkills(heldRows) : heldRows;
-    const { items, ...page } = querySkillRows(marketFor().applyMetrics(rows), options);
+    const started = Date.now();
+    let query = skillQueries.get(index);
+    if (!query) {
+      query = createSkillQuery(index.rows, marketFor());
+      skillQueries.set(index, query);
+    }
+    const { items, ...page } = query(live.flatMap((result) => result.items), options);
+    log?.debug?.(`overall-mcp: skill market source=${source} sort=${options.sort} matched=${page.matched} offset=${page.offset} ms=${Date.now() - started}`);
     const sources = SKILL_MARKET_SOURCES.filter((id) => wanted.includes(id)).map((id) => {
       const label = SKILL_MARKET_LABELS[id];
       if (liveSources.has(id)) {
@@ -10197,7 +10295,7 @@ async function apply(ctx) {
     if (!item.installable) {
       return { ok: false, status: 400, error: item.installNote || "this source only publishes an index" };
     }
-    await refreshGithubAuth();
+    if (item.install?.kind === "github-dir") await refreshGithubAuth();
     const roots = skillRoots({ dshHome: path8.dirname(dataDir()) });
     const bucket = roots.find((entry) => entry.id === root);
     if (!bucket) return { ok: false, status: 400, error: `unknown root: ${root}` };
@@ -10209,7 +10307,10 @@ async function apply(ctx) {
     if (skillInstallIds.has(identity)) return { ok: false, status: 409, error: "\u8FD9\u4E2A Skill \u6B63\u5728\u5B89\u88C5" };
     skillInstallIds.add(identity);
     const install = (skillInstallQueues.get(key) ?? Promise.resolve()).then(async () => {
-      const { installedMarketIds } = await readSkills({ roots: [bucket] });
+      const { installedMarketIds, roots: scanned } = await readSkills({ roots: [bucket], inventoryOnly: true });
+      if (scanned[0].error && scanned[0].error !== "missing") {
+        log?.warn?.("overall-mcp: Skill \u5B89\u88C5\u524D\u626B\u63CF\u5F02\u5E38\uFF1A" + redactSecrets(scanned[0].error));
+      }
       if (installedMarketIds.includes(id)) {
         throw Object.assign(new Error("\u8FD9\u4E2A Skill \u5DF2\u5B89\u88C5\u5230\u6240\u9009\u76EE\u5F55"), { status: 409 });
       }
@@ -10235,8 +10336,7 @@ async function apply(ctx) {
       skillInstallIds.delete(identity);
       if (skillInstallQueues.get(key) === pending) skillInstallQueues.delete(key);
     }
-    skillsCache = null;
-    skillsCacheAt = 0;
+    invalidateSkills();
     emit({ kind: "skill-install", itemId: id, source: item.source, ok: true, files: out.files?.length ?? 0 });
     return { ok: true, dir: out.dir, name: item.name, source: item.source, files: out.files?.length ?? 0 };
   }
@@ -10835,8 +10935,7 @@ async function apply(ctx) {
           throw error;
         }
       }
-      skillsCache = null;
-      skillsCacheAt = 0;
+      invalidateSkills();
       skillPlans.delete(id);
       const next = result.rollbackId ? rememberSkillPlan(skill, result.snapshot, null, result.rollbackId) : null;
       emit({ ...event, phase: "finish", ok: true, backup: result.backup, version: result.version });
@@ -10848,14 +10947,16 @@ async function apply(ctx) {
   }
   async function doCheckSkillUpdates() {
     const signal = AbortSignal.timeout(35e3);
+    const started = Date.now();
     let scan;
     try {
-      scan = await readSkills({ dshHome: path8.dirname(dataDir()), includeMarketInstallations: true, signal });
+      scan = await readSkills({ dshHome: path8.dirname(dataDir()), includeMarketInstallations: true, inventoryOnly: true, signal });
       signal.throwIfAborted();
     } catch (error) {
       if (signal.aborted) throw Object.assign(new Error("\u626B\u63CF\u5DF2\u5B89\u88C5\u7684 Skill \u8D85\u65F6"), { status: 504, cause: error });
       throw error;
     }
+    const scanMs = Date.now() - started;
     const { skills, roots, marketInstallations } = scan;
     if (marketInstallations.some((row) => /^(?:github|official):/.test(row.marketId))) await refreshGithubAuth();
     const report = await marketFor().checkInstalledUpdates([
@@ -10873,6 +10974,8 @@ async function apply(ctx) {
     emit({
       kind: "update-check",
       target: "skill",
+      scanMs,
+      scanned: skills.length,
       checked: report.checked,
       failed: report.failed,
       updatable: report.updatable,
@@ -11452,7 +11555,7 @@ async function apply(ctx) {
     await save({ favorites: [...next].sort() });
     return { key: normalized, favorite: favorites.has(normalized), favorites: registry.favorites };
   }
-  async function statusPayload() {
+  async function statusPayload(panel) {
     const statOf = async (file) => {
       try {
         const s = await fs6.stat(file);
@@ -11513,7 +11616,7 @@ async function apply(ctx) {
       census: await censusState(),
       // The skill index in one shape: rows held per source, plus the two facts
       // only this process knows (a walk is running / how the last one ended).
-      skillIndex: await skillIndexState(),
+      skillIndex: await skillIndexState({ panel }),
       evidence: await evidenceState(),
       quota: githubSearchQuota(),
       // Which credential the GitHub requests are going out with, and how much
@@ -11979,7 +12082,7 @@ async function apply(ctx) {
       // source as unavailable while the reason lived in a process that had
       // already exited; these two are the answer to "which build is this, and
       // what happened?" (see lib/events.js).
-      ["/api/overall-mcp/status", ["GET"], guard(async () => json(await statusPayload()))],
+      ["/api/overall-mcp/status", ["GET"], guard(async (req) => json(await statusPayload(new URL(req.url).searchParams.get("view") === "panel")))],
       // The GitHub credential, as a separate resource rather than a corner of
       // /status. One entry per path: the host keys registrations by path, so a
       // second entry for `/auth` would replace this one instead of adding a
@@ -12136,12 +12239,12 @@ async function apply(ctx) {
       ["/api/overall-mcp/skills/market/metrics", ["POST"], guard(async (req) => {
         const body = await readBody(req);
         if (!Array.isArray(body.ids) || body.ids.length > 200 || body.ids.some((id) => typeof id !== "string" || id.length > 512)) return json({ error: "\u6280\u80FD\u7EDF\u8BA1\u8BF7\u6C42\u9700\u8981\u6709\u6548\u7684 id \u5217\u8868\uFF08\u6700\u591A200\u4E2A\uFF09" }, 400);
-        await refreshGithubAuth();
         const items = [...new Set(body.ids)].map((id) => {
           const item = marketIndex.get(id);
           if (!item) throw Object.assign(new Error("unknown skill id, list the market first"), { status: 404 });
           return item;
         });
+        if (items.some((item) => item.source === "github" && !item.collection)) await refreshGithubAuth();
         const result = await marketFor().metrics({ items, refresh: body.refresh === true });
         if (result.errors.length) log?.warn?.(`overall-mcp: skill statistics refresh incomplete: ${result.errors.map((row) => `${row.id}: ${row.message}`).join("; ")}`);
         emit({ kind: "skill-metrics", requested: result.requested, updated: result.updated, errors: result.errors.length });

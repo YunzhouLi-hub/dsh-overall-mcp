@@ -1903,7 +1903,7 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   assert.deepEqual(pills.map(textOf), ['MCP', 'Skill'], 'resource buttons use short text labels');
   assert.ok(directChildren(findByKey(page, 'navigation')[0]).includes(spaces), 'resource switch belongs in the shared navigation row');
 
-  // Switching reads the host once and then shows its groups.
+  const beforeSkillSwitch = calls.length;
   await pills[1].props.onClick();
   await settle();
   const skillPage = walk(await render());
@@ -1924,10 +1924,9 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
 
   const tabLabels = directChildren(findByKey(skillPage, 'tabs')[0])
     .filter((n) => n.type === 'button').map((n) => textOf(n));
-  // The tab counts what the market is currently holding: all five fixture rows,
-  // because the catalogue total is not knowable while one source pages by cursor.
-  assert.deepEqual(tabLabels, ['已注册 (3)', '市场', '调用记录 (3)'],
-    'the skill tabs are wrong — 市场 must carry its count before the tab is opened');
+  assert.deepEqual(tabLabels, ['已注册 (3)', '市场', '调用记录 (3)']);
+  assert.equal(calls.slice(beforeSkillSwitch).some(c => /^(GET|POST) \/skills\/market(?: |$)/.test(c)), false,
+    '查看已注册 Skill 时不应加载市场索引');
   const marketTab = directChildren(findByKey(skillPage, 'tabs')[0])
     .filter((n) => n.type === 'button')[1];
   assert.equal(marketTab.props.disabled, undefined, 'the skill market tab must be clickable now');

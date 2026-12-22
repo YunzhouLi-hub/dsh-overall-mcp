@@ -60,7 +60,7 @@ window.__ModuleLoader__.load({
 		// probe also checks CHANGELOG.md's newest section is this version, since
 		// a release note that stops at an older build tells a reader what
 		// changed in code they are not running.
-		const CLIENT_VERSION = "1.1.0";
+		const CLIENT_VERSION = "1.2.0";
 		// Where 「点个 star」 points. A constant, not a config: it is this
 		// plugin's own repository, and a panel that could be pointed at another
 		// repository would be asking for a star it does not deserve.
@@ -3870,7 +3870,6 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			);
 			return { sources, items, sizes, exact, count, indexed, total, totalExact: exact };
 		}
-		const skillMarketCount = (data) => skillMarketTotals(data).count;
 		const skillMarketTotalLabel = (data) => {
 			const totals = skillMarketTotals(data);
 			const upstream = compactCount(totals.total) + (totals.totalExact ? "" : "+");
@@ -5169,14 +5168,6 @@ function Section({ close }) {
 					setTab(next === "mcp" ? (inMarket ? "market" : "registry") : (inMarket ? "skillmarket" : "skillregistry"));
 				}
 				if (next === "skill" && !skills && !skillsBusy) loadSkills().catch(() => {});
-				// The 市场 tab carries a count, so the list has to be asked for
-				// before that tab is ever opened — otherwise the number is missing
-				// exactly when the tab bar is on screen. The host caches the four
-				// upstream lists (60 s – 10 min), so this is one round of list
-				// reads per session, not per click.
-				if (next === "skill" && skillMarket === null && !skillMarketBusy) {
-					loadSkillMarket({}).catch(() => {});
-				}
 			}
 
 			/**
@@ -5286,7 +5277,7 @@ function Section({ close }) {
 			 */
 			async function loadStatus() {
 				try {
-					setHostStatus(await api("/status"));
+					setHostStatus(await api("/status?view=panel"));
 					setStatusError("");
 				} catch (err) {
 					const text = String(err.message || err);

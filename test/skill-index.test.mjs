@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { withFeaturedGithubSkills } from '../lib/skill-market.js';
+import { createSkillMarket, withFeaturedGithubSkills } from '../lib/skill-market.js';
 
 import {
 	GITHUB_WINDOW_MAX,
@@ -30,7 +30,7 @@ import {
 	normalizeCursors,
 	normalizeModes,
 	normalizeSkillIndexDocument,
-	querySkillRows,
+	createSkillQuery, querySkillRows,
 	readSkillIndexDocument,
 	resolveSlices,
 	sameWalkSelection,
@@ -1008,4 +1008,43 @@ test('interrupted and capped walks retain old identities, pruning requires verif
 	for (const change of [{ complete: false }, { rows: [] }, { partial: '停止' }, { truncations: [{ source: 'skillhub' }] }]) {
 		assert.deepEqual(completedSkillSources({ ...walk, ...change }, modes), []);
 	}
+});
+
+test('翻页复用排序时保持全量筛选、目录优先、来源变化和页面边界', () => {
+	const rows = Array.from({ length: 87 }, (_, i) => ({
+		id: 'skillhub:item-' + i, source: 'skillhub', name: 'item-' + i,
+		summary: i % 2 ? 'python' : 'search', downloads: 1000 - i,
+	}));
+	const market = createSkillMarket();
+	const query = createSkillQuery(rows, market);
+	for (const live of [[], [{ id: 'official:code', name: 'code', source: 'official' }],
+		[{ id: 'official:code', name: 'new name', source: 'official' }], []]) {
+		for (const filters of [{}, { query: 'obra/superpowers' }, { query: 'python' }, { sort: 'name' },
+			{ source: 'skillhub', category: 'dev' }, { sort: 'popular', category: 'search' }, { source: 'github' }]) {
+			const available = !filters.source || filters.source === 'github' ? withFeaturedGithubSkills(rows.concat(live)) : rows.concat(live);
+			for (const offset of [0, 10, 10000, 0]) {
+				const options = { ...filters, offset, limit: offset === 10 ? 10 : 20 };
+				const result = query(live, options);
+				assert.deepEqual(result, querySkillRows(available, options));
+				result.categories.dev = -1;
+			}
+		}
+	}
+	const options = { source: 'official' };
+	const current = { id: 'official:doc', name: 'doc', source: 'official' };
+	assert.equal(query([current], options).items[0].name, 'doc');
+	assert.equal(query([{ ...current, name: 'updated' }], options).items[0].name, 'updated');
+	assert.equal(query([], options).matched, 0);
+});
+
+test('索引来源计数按快照隔离，时效信息随时间变化', () => {
+	const countsCache = new WeakMap();
+	const doc = { at: new Date(1000).toISOString(), rows: [{ source: 'github' }] };
+	const first = skillIndexSummary(doc, { countsCache, now: () => 1001, ttlMs: 100 });
+	assert.equal(first.stale, false);
+	first.counts.github = 0;
+	const later = skillIndexSummary(doc, { countsCache, now: () => 1200, ttlMs: 100 });
+	assert.equal(later.stale, true);
+	assert.equal(later.counts.github, 1);
+	assert.deepEqual(skillIndexSummary({ ...doc, rows: [{ source: 'clawhub' }] }, { countsCache }).counts, { clawhub: 1 });
 });
