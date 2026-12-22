@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.3.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "0798d6e66ea06824f6a61a9cb0d39ff59167e6d6ce81252615aa3ae6e3668557") throw new Error("client/client.js does not match the host");
+    if (digest !== "d2832abd6f66ecfa40a14a4db042b89849250a96e6b7f3ebe6337afc0f04bec6") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.3.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -711,6 +711,9 @@ async function checkAllUpdates(entries, opts = {}) {
   const failed = results.filter((r) => r.error).length;
   return { entries: results, checked, updatable: results.filter((r) => r.updateAvailable).length, failed };
 }
+
+// lib/catalog.js
+import { setTimeout as wait } from "node:timers/promises";
 
 // lib/events.js
 import fs2 from "node:fs/promises";
@@ -2188,7 +2191,7 @@ function isGithubSearch(url) {
   return typeof url === "string" && url.startsWith(GITHUB_SEARCH_URL);
 }
 function noteSearchQuota(res, { failed = false } = {}) {
-  const remaining = Number(res?.headers?.get?.("x-ratelimit-remaining"));
+  const remaining = Number(res?.headers?.get?.("x-ratelimit-remaining") ?? NaN);
   if (Number.isFinite(remaining)) searchQuota.remaining = remaining;
   const reset = Number(res?.headers?.get?.("x-ratelimit-reset"));
   if (Number.isFinite(reset) && reset > 0) searchQuota.resetAt = reset * 1e3;
@@ -2227,15 +2230,49 @@ function githubSearchQuota() {
 function isSearchQuotaExhausted(err) {
   return Number(err?.status) === 403 && (err?.code === "quota" || /rate limit|secondary rate limit|abuse detection/i.test(String(err?.upstreamMessage ?? "")));
 }
-async function fetchJson2(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch, accept = "application/json", cache, onResponse } = {}) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+var transientCodes = /* @__PURE__ */ new Set([
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "EPIPE",
+  "ECONNREFUSED",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET"
+]);
+function networkCode(error) {
+  const cause = error?.cause;
+  return [cause?.code, ...(cause?.errors ?? []).map((e) => e.code), error?.code].find((code) => typeof code === "string" && /^[A-Z][A-Z0-9_]{1,60}$/.test(code));
+}
+function transientCatalogError(error) {
+  if (error.nonRetryable || error.code === "quota" || isAnonymousPageLimit(error)) return false;
+  if (error.status) return [403, 408, 425, 500, 502, 503, 504].includes(error.status);
+  const code = networkCode(error);
+  return code ? transientCodes.has(code) : /fetch failed/i.test(error.message);
+}
+async function fetchJson2(url, {
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  fetchImpl = fetch,
+  accept = "application/json",
+  cache,
+  onResponse,
+  signal,
+  fastRetry = true
+} = {}) {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const host = new URL(url).hostname;
+  let attempt = 0;
   try {
     const etag = cache?.etagFor(url);
-    const res = await withFastRetry(async () => {
+    const request = async () => {
+      attempt += 1;
       cache?.noteRequest();
       const r = await fetchImpl(url, {
-        signal: ctl.signal,
+        signal: requestSignal,
         headers: withGithubAuth(url, { ...REQUEST_HEADERS, accept, ...etag ? { "if-none-match": etag } : {} })
       });
       if (!r.ok && r.status !== 304) {
@@ -2247,51 +2284,44 @@ async function fetchJson2(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fet
         } catch {
         }
         const remaining = r.headers?.get?.("x-ratelimit-remaining");
-        if (r.status === 429 || remaining != null && remaining !== "" && Number(remaining) === 0 || /rate limit|abuse detection/i.test(err.upstreamMessage ?? "")) err.code = "quota";
+        if (r.status === 429 || r.status === 403 && (remaining != null && remaining !== "" && Number(remaining) === 0 || /rate limit|abuse detection/i.test(err.upstreamMessage ?? ""))) err.code = "quota";
         const reset = Number(r.headers?.get?.("x-ratelimit-reset")) * 1e3;
-        const wait2 = Number(r.headers?.get?.("retry-after")) * 1e3;
+        const wait3 = Number(r.headers?.get?.("retry-after")) * 1e3;
         if (r.status === 403 && /^https:\/\/api\.github\.com\//.test(String(url)) && err.code !== "quota") err.nonRetryable = true;
-        if (reset > Date.now()) err.retryAt = reset;
-        else if (wait2 > 0) err.retryAt = Date.now() + wait2;
-        if (isGithubSearch(url)) noteSearchQuota(r, { failed: true });
+        if (err.code === "quota" && reset > Date.now()) err.retryAt = reset;
+        else if (wait3 > 0) err.retryAt = Date.now() + wait3;
+        if (isGithubSearch(url) && err.code === "quota") noteSearchQuota(r, { failed: true });
         throw err;
       }
       if (isGithubSearch(url)) noteSearchQuota(r);
       onResponse?.(r);
-      return r;
-    });
-    if (res.status === 304) {
-      const body2 = cache?.reuse(url);
-      if (body2 !== void 0) return body2;
-      throw new Error("HTTP 304 without a cached body");
+      if (r.status === 304) {
+        const body2 = cache?.reuse(url);
+        if (body2 !== void 0) return body2;
+        throw new Error("HTTP 304 without a cached body");
+      }
+      const body = await r.json();
+      const size = JSON.stringify(body ?? null)?.length ?? 0;
+      cache?.noteDownload(size);
+      cache?.remember(url, { etag: r.headers?.get?.("etag"), body, bytes: size });
+      return body;
+    };
+    try {
+      return await request();
+    } catch (error) {
+      if (requestSignal.aborted || !fastRetry || !transientCatalogError(error)) throw error;
+      const delay = Math.max(error.status ? 2500 : 1500, (error.retryAt ?? 0) - Date.now());
+      if (delay >= timeoutMs) throw error;
+      emit({ kind: "catalog-request", action: "retry", host, attempt, delay, code: networkCode(error), status: error.status });
+      await wait(delay, void 0, { signal: requestSignal });
+      return await request();
     }
-    const body = await res.json();
-    const size = JSON.stringify(body ?? null)?.length ?? 0;
-    cache?.noteDownload(size);
-    cache?.remember(url, { etag: res.headers?.get?.("etag"), body, bytes: size });
-    return body;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-async function withFastRetry(fn, { delayMs = 1500, statusDelayMs = 2500 } = {}) {
-  const wait2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  try {
-    return await fn();
-  } catch (err) {
-    if (isAnonymousPageLimit(err) || err.nonRetryable || err.code === "quota") throw err;
-    if (isSearchQuotaExhausted(err)) throw err;
-    const message = String(err?.cause?.message ?? err?.message ?? "");
-    if (/fetch failed/i.test(message)) {
-      await wait2(delayMs);
-      return fn();
-    }
-    const status = Number(err?.status);
-    if (status === 403 || status === 408 || status === 425 || status === 429 || status >= 500) {
-      await wait2(statusDelayMs);
-      return fn();
-    }
-    throw err;
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    const code = deadline.aborted ? "ETIMEDOUT" : networkCode(error);
+    if (!code || error.status) throw error;
+    const message = deadline.aborted ? "\u8BF7\u6C42\u8D85\u65F6" : error.message;
+    throw Object.assign(new Error(message + "\uFF08" + host + "\uFF0C" + code + "\uFF0C\u7B2C " + attempt + " \u6B21\u8BF7\u6C42\uFF09", { cause: error }), { code });
   }
 }
 var clampText = (value, max = 300) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -2396,8 +2426,9 @@ async function fetchSmithery({ query = "", page = 1, ...opts } = {}) {
   if (query) url.searchParams.set("q", query);
   url.searchParams.set("page", String(page));
   const data = await fetchJson2(url.toString(), opts);
-  const list = data.servers ?? data ?? [];
-  const items = (Array.isArray(list) ? list : []).map((s) => {
+  const list = data?.servers ?? data;
+  if (!Array.isArray(list)) throw new Error("Smithery \u8FD4\u56DE\u7684\u670D\u52A1\u5668\u5217\u8868\u683C\u5F0F\u65E0\u6548");
+  const items = list.map((s) => {
     const qualified = s.qualifiedName ?? s.name;
     return {
       id: `smithery:${qualified}`,
@@ -2559,15 +2590,21 @@ async function searchGithubRepos({ query, page = 1, perPage = 100, ...opts } = {
   url.searchParams.set("page", String(Math.max(1, page)));
   try {
     const data = await fetchJson2(url.toString(), { ...opts, accept: "application/vnd.github+json" });
-    return {
-      repos: Array.isArray(data?.items) ? data.items : [],
-      totalCount: Number(data?.total_count ?? 0)
-    };
+    if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total_count) || data.total_count < 0) {
+      throw new Error("GitHub \u641C\u7D22\u7ED3\u679C\u683C\u5F0F\u65E0\u6548");
+    }
+    if (data.items.some((repo) => !repo?.full_name || !Number.isSafeInteger(repo.stargazers_count))) {
+      throw new Error("GitHub \u641C\u7D22\u7ED3\u679C\u7F3A\u5C11\u4ED3\u5E93\u540D\u79F0\u6216 Star \u6570\u91CF");
+    }
+    if (data.incomplete_results === true) {
+      throw Object.assign(new Error("GitHub \u641C\u7D22\u7ED3\u679C\u4E0D\u5B8C\u6574"), { code: "INCOMPLETE_RESULTS" });
+    }
+    return { repos: data.items, totalCount: data.total_count };
   } catch (err) {
-    if (isSearchQuotaExhausted(err)) {
+    if (err.code === "quota" || isSearchQuotaExhausted(err)) {
       err.code = "quota";
-      const wait2 = searchQuota.blockedUntil - Date.now();
-      if (wait2 > 0) err.retryAfterMs = wait2;
+      const wait3 = searchQuota.blockedUntil - Date.now();
+      if (wait3 > 0) err.retryAfterMs = wait3;
     }
     throw err;
   }
@@ -3355,6 +3392,26 @@ function defaultSleep(ms) {
     setTimeout(resolve, ms);
   });
 }
+function firstPage(base, window = 1, hi = null) {
+  return { base, window, hi, page: 1, total: null, lowest: null };
+}
+function validCursor(c, bases, minStars, maxWindows) {
+  const within = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
+  if (!c || !within(c.base, 0, bases.length - 1) || !within(c.window, 1, maxWindows)) return false;
+  if (c.window === 1 ? c.hi !== null : !within(c.hi, minStars, Number.MAX_SAFE_INTEGER)) return false;
+  if (c.page === 1) return c.total === null && c.lowest === null;
+  return within(c.total, 1, Number.MAX_SAFE_INTEGER) && within(c.page, 2, Math.min(WINDOW_PAGES_MAX, Math.ceil(c.total / PER_PAGE))) && within(c.lowest, minStars, c.hi ?? Number.MAX_SAFE_INTEGER);
+}
+function resumeGithubWalk(doc, { bases = BASE_QUERIES, minStars = MIN_STARS, maxWindows = MAX_WINDOWS, now = Date.now } = {}) {
+  if (!doc?.resume || doc.complete) return null;
+  const { cursor, startedAt, truncations } = doc.resume;
+  const age = now() - Date.parse(startedAt);
+  if (!Number.isFinite(age) || age < 0 || age > INDEX_TTL_MS) return null;
+  if (doc.minStars !== minStars || JSON.stringify(doc.queries) !== JSON.stringify(bases)) return null;
+  if (!validCursor(cursor, bases, minStars, maxWindows)) return null;
+  if (!Array.isArray(truncations) || !truncations.every((t) => bases.includes(t?.query) && typeof t.reason === "string")) return null;
+  return { cursor, startedAt, truncations };
+}
 async function crawlGithubRepos({
   search = searchGithubRepos,
   bases = BASE_QUERIES,
@@ -3364,95 +3421,91 @@ async function crawlGithubRepos({
   maxWindows = MAX_WINDOWS,
   sleep = defaultSleep,
   onProgress,
+  onRetry,
+  previous,
   signal,
   now = Date.now
 } = {}) {
   const started = now();
   const byName = /* @__PURE__ */ new Map();
-  const truncations = [];
+  const resume = resumeGithubWalk(previous, { bases, minStars, maxWindows, now });
+  const startedAt = resume?.startedAt ?? new Date(started).toISOString();
+  const truncations = [...resume?.truncations ?? []];
+  let cursor = resume?.cursor ?? (bases.length ? firstPage(0) : null);
   let requests = 0;
+  let failures = 0;
   let partial = null;
-  const exhausted = () => requests >= maxRequests;
-  const aborted = () => signal?.aborted === true;
-  const ask = async (query, page) => {
-    if (requests > 0 && minIntervalMs > 0) await sleep(minIntervalMs);
-    if (aborted()) {
-      const err = new Error("github index walk aborted");
-      err.code = "aborted";
-      throw err;
-    }
-    if (exhausted()) {
-      const err = new Error(`github index request budget spent (${maxRequests})`);
-      err.code = "budget";
-      throw err;
-    }
-    requests += 1;
-    const answer = await search({ query, page, perPage: PER_PAGE });
-    onProgress?.({ requests, rows: byName.size, query, page, items: byName });
-    return answer;
-  };
+  const checkpoint = () => cursor && { cursor: { ...cursor }, startedAt, truncations: [...truncations] };
   const keep = (repos, base, at) => {
-    let added = 0;
     for (const repo of repos ?? []) {
       const fullName = String(repo?.full_name ?? "");
       if (!fullName || byName.has(fullName)) continue;
       const item = githubItemOf(repo, { includeRaw: false });
       if (!item) continue;
       byName.set(fullName, { ...item, query: base, lastSeen: at });
-      added += 1;
     }
-    return added;
   };
-  for (const base of bases) {
-    if (partial || aborted() || exhausted()) break;
-    let hi = null;
-    let windows = 0;
-    while (windows < maxWindows) {
-      windows += 1;
-      const query = githubWindowQuery(base, { minStars, hi });
-      let first;
-      try {
-        first = await ask(query, 1);
-      } catch (err) {
-        if (err?.code === "aborted") return finish(byName, { partial: "\u5DF2\u4E2D\u6B62", requests, started, truncations, now });
-        partial = stopReason(err, { maxRequests, requests });
-        return finish(byName, { partial, requests, started, truncations, now });
+  while (cursor) {
+    if (signal?.aborted) {
+      partial = "\u5DF2\u4E2D\u6B62";
+      break;
+    }
+    if (requests >= maxRequests) {
+      partial = stopReason({ code: "budget" }, { maxRequests, requests });
+      break;
+    }
+    const { base, window, page, hi } = cursor;
+    const query = githubWindowQuery(bases[base], { minStars, hi });
+    const delay = minIntervalMs * Math.max(1, 2 ** (failures - 1));
+    if (requests && delay > 0) await sleep(delay);
+    if (signal?.aborted) {
+      partial = "\u5DF2\u4E2D\u6B62";
+      break;
+    }
+    requests += 1;
+    let answer;
+    try {
+      answer = await search({ query, page, perPage: PER_PAGE, signal, fastRetry: false });
+      const expected = Math.min(PER_PAGE, Math.max(0, answer.totalCount - (page - 1) * PER_PAGE));
+      if (answer.repos.length < expected || page > 1 && !answer.repos.length) {
+        throw Object.assign(new Error("GitHub \u7B2C " + page + " \u9875\u8BB0\u5F55\u4E0D\u5B8C\u6574"), { code: "INCOMPLETE_RESULTS" });
       }
-      const total = Number(first?.totalCount ?? 0);
-      const at = new Date(now()).toISOString();
-      keep(first?.repos, base, at);
-      const pages = Math.min(
-        total > 0 ? Math.ceil(total / PER_PAGE) : 1,
-        WINDOW_PAGES_MAX
-      );
-      let reached = 1;
-      for (let page = 2; page <= pages; page += 1) {
-        let answer;
-        try {
-          answer = await ask(query, page);
-        } catch (err) {
-          if (err?.code === "aborted") return finish(byName, { partial: "\u5DF2\u4E2D\u6B62", requests, started, truncations, now });
-          partial = stopReason(err, { maxRequests, requests });
-          return finish(byName, { partial, requests, started, truncations, now });
-        }
-        reached = page;
-        keep(answer?.repos, base, at);
-      }
-      if (total <= WINDOW_MAX) break;
-      const window = [...byName.values()].filter((row) => row.query === base);
-      const minSeen = window.reduce((min, row) => typeof row.stars === "number" && row.stars < min ? row.stars : min, Infinity);
-      if (!(minSeen > minStars)) {
-        truncations.push({ query: base, reason: `stars:${minStars} \u5904\u6709\u8D85\u8FC7 ${WINDOW_MAX} \u4E2A\u4ED3\u5E93\uFF0C\u540C\u4E00 Star \u503C\u65E0\u6CD5\u7EE7\u7EED\u6536\u7A84` });
+    } catch (error) {
+      if (signal?.aborted || error.code === "aborted") {
+        partial = "\u5DF2\u4E2D\u6B62";
         break;
       }
-      if (reached < pages) {
-        truncations.push({ query: base, reason: `\u7A97\u53E3\u53EA\u53D6\u5230\u7B2C ${reached} \u9875` });
+      const retryable = transientCatalogError(error) || error.code === "INCOMPLETE_RESULTS";
+      const waitMs = minIntervalMs * 2 ** failures;
+      if (retryable && failures < 2 && requests < maxRequests && !(error.retryAt > now() + waitMs)) {
+        failures += 1;
+        onRetry?.({ requests, base, window, page, attempt: failures, waitMs, error: error.message });
+        continue;
       }
-      hi = minSeen;
+      partial = stopReason(error, { maxRequests, requests });
+      break;
     }
-    if (windows >= maxWindows) truncations.push({ query: base, reason: `\u7A97\u53E3\u6570\u4E0A\u9650 ${maxWindows}` });
+    failures = 0;
+    const total = cursor.total ?? answer.totalCount;
+    const lowest = answer.repos.reduce(
+      (value, repo) => Number.isSafeInteger(repo.stargazers_count) ? Math.min(value, repo.stargazers_count) : value,
+      cursor.lowest ?? Infinity
+    );
+    keep(answer.repos, bases[base], new Date(now()).toISOString());
+    if (page < Math.min(WINDOW_PAGES_MAX, Math.ceil(total / PER_PAGE))) {
+      cursor = { ...cursor, page: page + 1, total, lowest };
+    } else if (total > WINDOW_MAX && Number.isFinite(lowest) && lowest > minStars && (hi === null || lowest < hi) && window < maxWindows) {
+      cursor = firstPage(base, window + 1, lowest);
+    } else {
+      if (total > WINDOW_MAX) {
+        const reason = window >= maxWindows ? `\u7A97\u53E3\u6570\u4E0A\u9650 ${maxWindows}` : `stars:${lowest} \u5904\u6709\u8D85\u8FC7 ${WINDOW_MAX} \u4E2A\u4ED3\u5E93\uFF0C\u65E0\u6CD5\u7EE7\u7EED\u6536\u7A84`;
+        truncations.push({ query: bases[base], reason });
+      }
+      cursor = base + 1 < bases.length ? firstPage(base + 1) : null;
+    }
+    onProgress?.({ requests, rows: byName.size, query, page, items: byName, resume: checkpoint() });
   }
-  return finish(byName, { partial, requests, started, truncations, now });
+  return { ...finish(byName, { partial, requests, started, truncations, now }), resume: checkpoint() };
 }
 function stopReason(err, { maxRequests, requests }) {
   if (err?.code === "quota") {
@@ -3474,14 +3527,14 @@ function finish(byName, { partial, requests, started, truncations, now }) {
     truncations
   };
 }
-function mergeIndexRows(previous, fresh, { at = (/* @__PURE__ */ new Date()).toISOString(), keepMs = INDEX_KEEP_MS, maxRows = INDEX_MAX_ROWS, now = Date.now } = {}) {
+function mergeIndexRows(previous, fresh, { at = (/* @__PURE__ */ new Date()).toISOString(), complete = true, keepMs = INDEX_KEEP_MS, maxRows = INDEX_MAX_ROWS, now = Date.now } = {}) {
   const merged = /* @__PURE__ */ new Map();
   const cutoff = now() - keepMs;
   for (const row of previous ?? []) {
     const name2 = String(row?.id ?? "");
     if (!name2) continue;
     const seen = Date.parse(row.lastSeen ?? "") || 0;
-    if (seen && seen < cutoff) continue;
+    if (complete && seen && seen < cutoff) continue;
     merged.set(name2, row);
   }
   for (const row of fresh ?? []) {
@@ -3491,7 +3544,7 @@ function mergeIndexRows(previous, fresh, { at = (/* @__PURE__ */ new Date()).toI
     merged.set(name2, { ...row, firstSeen: held?.firstSeen ?? row.firstSeen ?? at, lastSeen: at });
   }
   const rows = [...merged.values()].sort((a, b) => (b.stars ?? 0) - (a.stars ?? 0));
-  return rows.slice(0, maxRows);
+  return complete ? rows.slice(0, maxRows) : rows;
 }
 function normalizeIndexDocument(raw) {
   const rows = Array.isArray(raw) ? raw : Array.isArray(raw?.rows) ? raw.rows : [];
@@ -3511,6 +3564,8 @@ function normalizeIndexDocument(raw) {
     requests: Number.isFinite(raw?.requests) ? raw.requests : void 0,
     complete: raw?.complete === true,
     partial: typeof raw?.partial === "string" ? raw.partial : null,
+    ...raw?.resume && !raw.complete ? { resume: raw.resume } : {},
+    ...raw?.paused === true ? { paused: true } : {},
     rows: clean2
   };
 }
@@ -3524,6 +3579,8 @@ function indexDocumentOf(doc) {
     requests: normalized.requests,
     complete: normalized.complete,
     partial: normalized.partial,
+    ...normalized.resume ? { resume: normalized.resume } : {},
+    ...normalized.paused ? { paused: true } : {},
     rows: normalized.rows
   };
 }
@@ -3539,7 +3596,7 @@ async function readIndexDocument(file, readFileImpl) {
     const parsed = JSON.parse(raw);
     if (parsed === null || typeof parsed !== "object") return { doc: null, damaged: "JSON \u9876\u5C42\u4E0D\u662F\u5BF9\u8C61" };
     const doc = normalizeIndexDocument(parsed);
-    return { doc: doc.rows.length ? doc : null, damaged: null };
+    return { doc: doc.rows.length || doc.partial ? doc : null, damaged: null };
   } catch (err) {
     return { doc: null, damaged: String(err?.message ?? err) };
   }
@@ -3552,6 +3609,10 @@ function indexFreshness(doc, { now = Date.now, ttlMs = INDEX_TTL_MS } = {}) {
 }
 function needsGithubCrawl(doc, { force = false, ...freshness } = {}) {
   if (force) return true;
+  if (doc?.paused) return false;
+  if (doc?.complete === false && doc.partial && doc.at && (doc.resume || !doc.rows?.length)) {
+    return indexFreshness(doc, { ...freshness, ttlMs: 6e4 }).stale;
+  }
   if (!doc?.rows?.length) return true;
   return indexFreshness(doc, freshness).stale;
 }
@@ -3877,8 +3938,8 @@ async function crawlInstallEvidence({
   };
   const pacing = { extraMs: 0 };
   const pace = async () => {
-    const wait2 = Math.max(0, minIntervalMs) + pacing.extraMs;
-    if (wait2 > 0) await sleep(wait2);
+    const wait3 = Math.max(0, minIntervalMs) + pacing.extraMs;
+    if (wait3 > 0) await sleep(wait3);
   };
   const ease = () => {
     if (pacing.extraMs > 0) pacing.extraMs = Math.floor(pacing.extraMs / 2);
@@ -5147,7 +5208,7 @@ import { createHash as createHash3 } from "node:crypto";
 // lib/skill-changes.js
 import { createHash as createHash2, randomUUID as randomUUID2 } from "node:crypto";
 import fs4 from "node:fs/promises";
-import { setTimeout as wait } from "node:timers/promises";
+import { setTimeout as wait2 } from "node:timers/promises";
 import path5 from "node:path";
 
 // lib/concurrency.js
@@ -5773,7 +5834,7 @@ async function moveSkillDirectory(io, source, target) {
     } catch (error) {
       if (process.platform !== "win32" || !["EPERM", "EBUSY"].includes(error.code) || attempt >= delays.length) throw error;
       emit({ kind: "skill-rename", action: "retry", source, target, code: error.code, attempt: attempt + 1 });
-      await wait(delays[attempt]);
+      await wait2(delays[attempt]);
     }
   }
 }
@@ -6916,9 +6977,9 @@ async function readJson(response, label) {
     const remaining = response.headers?.get?.("x-ratelimit-remaining");
     error.rateLimited = response.status === 429 || remaining != null && remaining !== "" && Number(remaining) === 0 || /API rate limit exceeded|secondary rate limit/i.test(text);
     const reset = Number(response.headers?.get?.("x-ratelimit-reset")) * 1e3;
-    const wait2 = Number(response.headers?.get?.("retry-after")) * 1e3;
+    const wait3 = Number(response.headers?.get?.("retry-after")) * 1e3;
     if (reset > Date.now()) error.retryAt = reset;
-    else if (wait2 > 0) error.retryAt = Date.now() + wait2;
+    else if (wait3 > 0) error.retryAt = Date.now() + wait3;
     throw error;
   }
   try {
@@ -11293,7 +11354,7 @@ async function apply(ctx) {
     return { ...doc, ...indexFreshness(doc, { ttlMs: INDEX_TTL_MS }) };
   }
   function maybeCrawlGithubIndex({ force = false } = {}) {
-    if (githubCrawl) return githubCrawl;
+    if (githubCrawl || disposed) return githubCrawl;
     const held = githubIndexDoc;
     if (!needsGithubCrawl(held, { force })) return null;
     const quota = githubSearchQuota();
@@ -11308,8 +11369,10 @@ async function apply(ctx) {
     githubCrawlWriteError = null;
     githubCrawl = (async () => {
       log?.info?.("overall-mcp: walking the GitHub index");
-      githubWalkProgress = { requests: 0, rows: 0 };
-      emit({ kind: "census", action: "start", force: force === true });
+      const resume = resumeGithubWalk(held);
+      githubWalkProgress = { requests: 0, rows: 0, next: resume?.cursor };
+      if (held?.resume && !resume) emit({ kind: "census", action: "restart", reason: "\u65AD\u70B9\u8FC7\u671F\u6216\u4E0E\u5F53\u524D\u67E5\u8BE2\u4E0D\u5339\u914D" });
+      emit({ kind: "census", action: "start", force: force === true, ...resume?.cursor });
       let lastWrite = 0;
       let checkpoint = null;
       const reportWriteFailure = (phase, error) => {
@@ -11319,6 +11382,11 @@ async function apply(ctx) {
       };
       const walk = await crawlGithubRepos({
         search: searchGithubRepos,
+        previous: held,
+        onRetry: (retry) => {
+          githubWalkProgress = { ...githubWalkProgress, requests: retry.requests, retry };
+          emit({ kind: "census", action: "retry", ...retry });
+        },
         signal: stop.controller.signal,
         // The walk paces itself with 6.5s waits, so a sleep that cannot be
         // interrupted would make "停止" mean "stop after up to 6.5 more
@@ -11334,16 +11402,17 @@ async function apply(ctx) {
           timer.unref?.();
           stop.controller.signal.addEventListener("abort", done, { once: true });
         }),
-        onProgress: ({ requests, rows: rows2, items }) => {
-          githubWalkProgress = { requests, rows: rows2 };
+        onProgress: ({ requests, rows: rows2, items, resume: resume2 }) => {
+          githubWalkProgress = { requests, rows: rows2, next: resume2?.cursor };
           const stamp = Date.now();
-          if (rows2 === 0 || checkpoint || stamp - lastWrite < 5e3) return;
+          if (!resume2 || checkpoint || stamp - lastWrite < 5e3) return;
           lastWrite = stamp;
           const at = new Date(stamp).toISOString();
-          const merged = mergeIndexRows(held?.rows ?? [], [...items.values()], { at });
+          const merged = mergeIndexRows(held?.rows ?? [], [...items.values()], { at, complete: false });
           checkpoint = writeJson(githubIndexFile, indexDocumentOf({
             at,
             rows: merged,
+            resume: resume2,
             queries: [...BASE_QUERIES],
             requests,
             complete: false,
@@ -11355,14 +11424,17 @@ async function apply(ctx) {
           });
         }
       });
-      const rows = mergeIndexRows(held?.rows ?? [], walk.rows, { at: walk.at });
-      const partial = stop.reason === "user" ? `\u5DF2\u624B\u52A8\u505C\u6B62\uFF08\u5DF2\u6536 ${rows.length} \u884C\uFF0C\u4E0B\u6B21\u63A5\u7740\u8D70\uFF09` : stop.reason === "dispose" ? `\u63D2\u4EF6\u88AB\u5378\u8F7D\uFF0C\u5DF2\u505C\u6B62\uFF08\u5DF2\u6536 ${rows.length} \u884C\uFF09` : walk.partial || (walk.truncations.length ? walk.truncations.map((t) => t.reason).join("\uFF1B") : null);
+      const complete = walk.complete && !stop.reason;
+      const rows = mergeIndexRows(held?.rows ?? [], walk.rows, { at: walk.at, complete });
+      const partial = stop.reason === "user" ? `\u5DF2\u624B\u52A8\u505C\u6B62\uFF08\u7D22\u5F15\u4FDD\u7559 ${rows.length} \u6761\uFF09` : stop.reason === "dispose" ? `\u63D2\u4EF6\u88AB\u5378\u8F7D\uFF0C\u5DF2\u505C\u6B62\uFF08\u5DF2\u6536 ${rows.length} \u884C\uFF09` : walk.partial || (walk.truncations.length ? walk.truncations.map((t) => t.reason).join("\uFF1B") : null);
       const doc = indexDocumentOf({
         at: walk.at,
         rows,
         queries: [...BASE_QUERIES],
         requests: walk.requests,
-        complete: walk.complete,
+        complete,
+        resume: walk.resume,
+        paused: stop.reason === "user",
         partial
       });
       await checkpoint;
@@ -11376,14 +11448,16 @@ async function apply(ctx) {
       githubIndexDoc = doc;
       githubIndexLoaded = true;
       githubIndexDamaged = null;
-      log?.info?.(`overall-mcp: github index ${doc.rows.length} rows in ${walk.requests} requests (complete=${walk.complete})`);
+      catalogCache.forgetSourceId("github-mcp");
+      log?.info?.(`overall-mcp: github index ${doc.rows.length} rows in ${walk.requests} requests (complete=${doc.complete})`);
       emit({
         kind: "census",
         action: stop.reason ? "stopped" : "stop",
         ...stop.reason ? { reason: stop.reason } : {},
         requests: walk.requests,
         rows: doc.rows.length,
-        complete: walk.complete === true,
+        complete: doc.complete,
+        ...doc.resume?.cursor,
         ...doc.partial ? { partial: doc.partial } : {}
       });
       if (!stop.reason) maybeCrawlInstallEvidence({ force });
@@ -11409,8 +11483,10 @@ async function apply(ctx) {
     return true;
   }
   async function censusState() {
-    const census = await githubIndexPayload();
+    const census = await readGithubIndex();
     return {
+      next: resumeGithubWalk(census)?.cursor ?? null,
+      paused: census?.paused === true,
       rows: census?.rows?.length ?? 0,
       at: census?.at ?? null,
       complete: census?.complete === true,
@@ -11833,7 +11909,7 @@ async function apply(ctx) {
     const q = typeof query === "string" ? query.slice(0, CATALOG_QUERY_MAX) : "";
     const githubIndex = await githubIndexPayload();
     const censusView = source === CENSUS_SOURCE;
-    const walk = !source || source === "github-mcp" ? maybeCrawlGithubIndex({ force: refresh }) : null;
+    const walk = !githubIndexDoc?.paused && (!source || source === "github-mcp") ? maybeCrawlGithubIndex({ force: refresh }) : null;
     const githubWalk = !githubIndex && (censusView || walk) ? githubWalkProgress ?? (censusView ? null : { requests: 0, rows: 0 }) : null;
     const evidence = await evidenceById();
     const result = await browseCatalog({
@@ -11886,6 +11962,7 @@ async function apply(ctx) {
       // carried separately (`deduped`) so the line can say where the difference
       // went instead of leaving the reader to wonder why the parts sum to more
       // than the whole.
+      ...githubCrawl ? { census: await censusState() } : {},
       counts: result.mergedCounts,
       deduped: result.deduped,
       sources: result.sources,
@@ -12891,7 +12968,7 @@ async function apply(ctx) {
     }
     fibers.clear();
     starting.clear();
-    await skillWalk;
+    await Promise.all([skillWalk, githubCrawl]);
     setEventSink(null);
     await Promise.all([callStore.flush(), flushEvents(eventsFile)]);
   }, "overall-mcp.cleanup");

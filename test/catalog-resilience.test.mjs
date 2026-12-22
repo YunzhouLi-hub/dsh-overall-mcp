@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fetchJson } from '../lib/catalog.js';
+import { crawlGithubRepos, indexDocumentOf, mergeIndexRows, needsGithubCrawl, readIndexDocument, resumeGithubWalk } from '../lib/github-index.js';
+
+async function registry(t, count) {
+  const rows = Array.from({ length: count }, (_, i) => ({ full_name: 'library/mcp-' + i, stargazers_count: 2000 - i }));
+  const pages = [];
+  const service = createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const page = Number(url.searchParams.get('page'));
+    pages.push(page);
+    if (url.pathname === '/disconnect' && pages.length === 1) return req.socket.destroy();
+    if (url.pathname === '/pause') return;
+    if (url.pathname === '/denied') res.statusCode = 401;
+    if (url.pathname === '/limit') res.statusCode = 429;
+    if (url.pathname === '/unavailable') res.statusCode = 503;
+    const hi = Number(url.searchParams.get('query')?.split('..')[1]) || Infinity;
+    const matches = rows.filter(row => row.stargazers_count <= hi);
+    const repos = matches.slice((page - 1) * 100, page * 100);
+    if (url.pathname === '/short') repos.pop();
+    res.end(JSON.stringify({ totalCount: matches.length, repos }));
+  });
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const base = 'http://127.0.0.1:' + service.address().port;
+  const search = route => ({ query, page, signal, fastRetry }) =>
+    fetchJson(base + route + '?' + new URLSearchParams({ query, page }), { signal, fastRetry });
+  return { base, pages, search };
+}
+
+test('transport retries a disconnected socket once and preserves the response body', async t => {
+  const { pages, base } = await registry(t, 1);
+  const response = await fetchJson(base + '/disconnect?page=1');
+  assert.deepEqual(pages, [1, 1]);
+  assert.equal(response.repos[0].full_name, 'library/mcp-0');
+});
+
+test('a persisted window resumes from the first unread page and keeps earlier rows', async t => {
+  const { search, pages } = await registry(t, 1150);
+  const dir = await mkdtemp(path.join(tmpdir(), 'census-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const file = path.join(dir, 'github-index.json');
+  const bases = ['mcp'];
+  const options = { bases, search: search('/search'), minIntervalMs: 0 };
+  const walk = await crawlGithubRepos({ ...options, maxRequests: 11 });
+  assert.equal(walk.complete, false);
+  assert.equal(walk.resume.cursor.window, 2);
+  assert.equal(walk.resume.cursor.page, 2);
+  await writeFile(file, JSON.stringify(indexDocumentOf({ ...walk, queries: bases })));
+  const { doc } = await readIndexDocument(file, readFile);
+  assert.equal(resumeGithubWalk(doc), null);
+  assert.equal(resumeGithubWalk(doc, { bases, now: () => Date.now() + 86_401_000 }), null);
+  assert.equal(resumeGithubWalk({ ...doc, resume: { ...doc.resume, cursor: {} } }, { bases }), null);
+  const next = await crawlGithubRepos({ ...options, previous: doc });
+  assert.equal(next.complete, true);
+  assert.equal(next.resume, null);
+  assert.deepEqual(pages, [1,2,3,4,5,6,7,8,9,10,1,2]);
+  assert.equal(mergeIndexRows(doc.rows, next.rows).length, 1150);
+});
+
+test('budget exhaustion between queries retains the next query and old index until completion', async t => {
+  const { search } = await registry(t, 3);
+  const walk = await crawlGithubRepos({ search: search('/search'), maxRequests: 1 });
+  assert.equal(walk.complete, false);
+  assert.equal(walk.resume.cursor.base, 1);
+  const old = [{ id: 'github:library/old', lastSeen: '2001-01-01T00:00:00Z' }];
+  const rows = mergeIndexRows(old, walk.rows, { complete: walk.complete });
+  assert.equal(rows.length, 4);
+  const previous = indexDocumentOf({ ...walk, rows });
+  const now = () => Date.parse(previous.at) + 61_000;
+  assert.equal(needsGithubCrawl(previous, { now }), true);
+  assert.equal(needsGithubCrawl({ ...previous, paused: true }, { now }), false);
+  assert.equal(needsGithubCrawl({ ...previous, paused: true }, { force: true }), true);
+  const next = await crawlGithubRepos({ previous, search: search('/search'), maxRequests: 1 });
+  assert.equal(next.complete, true);
+  assert.equal(mergeIndexRows(rows, next.rows, { complete: next.complete }).length, 3);
+});
+
+for (const [route, attempts] of [['/denied', 1], ['/limit', 1], ['/short', 3], ['/unavailable', 3], ['/disconnect', 2]]) {
+  test('census request limits and checkpoint for ' + route, async t => {
+    const { pages, search } = await registry(t, 2);
+    const walk = await crawlGithubRepos({ search: search(route), minIntervalMs: 0, bases: ['mcp'] });
+    assert.equal(pages.length, attempts);
+    assert.equal(walk.requests, attempts);
+    assert.equal(walk.complete, route === '/disconnect');
+    if (!walk.complete) assert.equal(walk.resume.cursor.page, 1);
+  });
+}
+
+test('stopping a census aborts an active HTTP request without another attempt', async t => {
+  const { search, pages } = await registry(t, 1);
+  const controller = new AbortController();
+  const pending = crawlGithubRepos({ search: search('/pause'), signal: controller.signal });
+  for (let i = 0; i < 100 && !pages.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  controller.abort();
+  const result = await pending;
+  assert.deepEqual(pages, [1]);
+  assert.equal(result.partial, '已中止');
+  assert.equal(result.resume.cursor.page, 1);
+});

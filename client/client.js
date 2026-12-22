@@ -5054,7 +5054,32 @@ function Section({ close }) {
 				}
 			}
 
-			const walkActive = Boolean(skillMarket?.walk || hostStatus?.skillIndex?.walking);
+			const pollingCensus = Boolean(hostStatus?.census?.walking);
+            useEffect(() => {
+                if (!pollingCensus || authBusy) return;
+                let closed = false;
+                let timer;
+                const poll = async () => {
+                    try {
+                        const state = await api("/census", { method: "GET", timeoutMs: 15000 });
+                        if (closed) return;
+                        if (typeof state?.walking !== "boolean") throw new Error("普查进度响应无效");
+                        setHostStatus(prev => ({ ...prev, census: state }));
+                        if (!state.walking) {
+                            setAuthNote(state.writeError || state.partial || (state.complete ? "普查已完成" : "普查已结束"));
+                            return;
+                        }
+                    } catch (error) {
+                        if (closed) return;
+                        setAuthNote("读取普查进度失败：" + error.message);
+                    }
+                    timer = setTimeout(poll, 3000);
+                };
+                timer = setTimeout(poll, 3000);
+                return () => { closed = true; clearTimeout(timer); };
+            }, [pollingCensus, authBusy]);
+
+            const walkActive = Boolean(skillMarket?.walk || hostStatus?.skillIndex?.walking);
 			function showWalkState(state) {
 				if (typeof state?.walking !== "boolean") throw new Error("收录进度响应无效");
 				setHostStatus(prev => ({ ...prev, skillIndex: state }));
@@ -5484,9 +5509,9 @@ function Section({ close }) {
 				try {
 					const state = await api("/census", { method: "POST", body: JSON.stringify({ action }), timeoutMs: 15000 });
 					if (action === "stop") {
-						setAuthNote(state?.stopping ? "正在停止普查…" : "没有在跑的普查");
+						setAuthNote(state?.stopping ? "已请求停止普查" : "没有在跑的普查");
 					} else if (state?.started) {
-						setAuthNote("普查已开始，每 6.5 秒读一个仓库");
+						setAuthNote("普查已开始，每次请求最多读取 100 个仓库");
 					} else if (state?.skipped === "quota") {
 						setAuthNote(`搜索额度还没恢复，约 ${Math.ceil((state.waitMs ?? 0) / 1000)} 秒后再试`);
 					} else {
@@ -5548,9 +5573,29 @@ function Section({ close }) {
 			 * is how that line stays hidden. Every field is read defensively: an
 			 * old line written by a newer plugin version must not break the list.
 			 */
-			function formatEvent(event) {
+			function sourceHealth(events) {
+                const latest = new Map();
+                for (const event of events) {
+                    if (event.kind !== "source" || !event.source || (event.cached && !event.error)) continue;
+                    latest.set(event.source, event);
+                }
+                if (!latest.size) return null;
+                const rows = [...latest.values()];
+                const failures = rows.filter(row => row.error || row.index?.complete === false);
+                return createElement("details", { key: "source-health", style: { marginBlock: 8, overflowWrap: "anywhere", fontSize: 13, maxHeight: 140, overflowY: "auto" } }, [
+                    createElement("summary", { key: "summary", style: { cursor: "pointer" } },
+                        `MCP 数据源最近记录 · ${rows.length} 个来源 · ${failures.length} 个异常或未完成`),
+                    ...rows.map(row => createElement("div", { key: row.source },
+                        [SOURCE_LABELS["catalog:" + row.source] ?? row.source, new Date(row.at).toLocaleString(),
+                            row.error ? (row.stale ? "使用旧缓存 · " : "") + row.error
+                                : row.index ? `本地索引 ${row.index.rows} 条 · ${row.index.complete ? "已完成" : row.index.partial || "未完成"}`
+                                    : `${row.items} 条`].join(" · "))),
+                ]);
+            }
+
+            function formatEvent(event) {
 				if (!event || typeof event !== "object") return String(event ?? "");
-				const at = typeof event.at === "string" ? event.at.slice(11, 19) : "";
+				const at = typeof event.at === "string" ? new Date(event.at).toLocaleTimeString() : "";
 				const parts = [at, event.kind];
 				// Everything the fields below already say, so the tail does not
 				// repeat it.
@@ -5706,6 +5751,7 @@ function Section({ close }) {
                     if (id !== state.id) return;
                     if (!Array.isArray(body?.items)) throw new Error("连接器市场响应缺少 items 数组");
                     setMarket({ ...body, listingRevision: id, metricsRefresh: options.refresh === true });
+                    if (body.census?.walking) setHostStatus(prev => ({ ...prev, census: body.census }));
                     setDetail(previous => previous ? body.items.find(item => itemKeyOf(item) === itemKeyOf(previous)) ?? previous : null);
                     setMarketAppliedQuery(filters.query);
 					if (Array.isArray(body?.servers)) {
@@ -6764,6 +6810,8 @@ function Section({ close }) {
 			// button and then wonder why the other one kept going.
 			const census = hostStatus?.census ?? null;
 			const censusWalk = census?.progress ?? null;
+            const position = census?.walking ? censusWalk?.retry ?? censusWalk?.next : census?.next;
+            const positionText = position ? `查询 ${position.base + 1} · 窗口 ${position.window} · 第 ${position.page} 页` : null;
 			const censusStatus = !census
 				? "宿主插件还是旧版本，读不到普查状态"
 				: census.walking
@@ -6775,11 +6823,13 @@ function Section({ close }) {
 					: [
 						census.rows ? `普查索引 ${compactCount(census.rows)} 行` : "还没有普查索引",
 						census.at ? `${census.complete ? "读完于" : "上次读到"} ${sourceClock(census.at)}` : null,
-						census.ended?.reason === "user" ? "上次是手动停止的" : null,
+						census.paused || census.ended?.reason === "user" ? "上次是手动停止的" : null,
 						typeof census.partial === "string" && census.partial ? `没读完：${clipReason(census.partial, 40)}` : null,
 						census.damaged ? `文件损坏：${census.damaged}` : null,
 					].filter(Boolean).join(" · ");
-			const censusLine = [censusStatus, census?.writeError].filter(Boolean).join(" · ");
+			const censusLine = [censusStatus, positionText && (census?.walking ? positionText : "下次继续 " + positionText),
+                censusWalk?.retry && `第 ${censusWalk.retry.attempt} 次重试 · ${censusWalk.retry.error}`,
+                census?.writeError].filter(Boolean).join(" · ");
 
 			// The recovery walk, in the same shape: what is on disk, whether a
 			// pass is running, how far through its own plan it is, and — the file
@@ -6898,6 +6948,7 @@ function Section({ close }) {
                                     },
 								}, logBusy ? "读取中…" : eventLog?.persistence?.ok === false ? "重试保存日志" : "刷新"),
 						]),
+                            eventLog && sourceHealth(eventLog.events),
                             eventLog?.note ? createElement("div", { key: "log-note", role: "alert", style: styles.error }, eventLog.note) : null,
 						createElement("div", { key: "log-body", style: styles.logBody },
 							eventLog === null
@@ -7367,7 +7418,7 @@ function Section({ close }) {
 						census
 							? createElement("div", { key: "censusline", style: styles.sourceRow }, [
 								createElement("span", {
-									key: "m", style: styles.jobMsg,
+									key: "m", style: { ...styles.jobMsg, whiteSpace: "normal", overflowWrap: "anywhere" },
 									title: census.walking
 										? "普查按 6.5 秒一个请求走，最长 48 个请求；索引每收一批就落盘，停止不会丢掉已收到的"
 										: "普查结果存在本机数据目录的 github-index.json，读它不花网络请求",
@@ -7378,13 +7429,13 @@ function Section({ close }) {
 										key: "stop", type: "button", className: "omkt-btn omkt-btn-outline",
 										style: { ...styles.sourceMiniBtn, ...styles.sourceMiniBtnDanger },
 										disabled: authBusy,
-										title: "停止当前普查；已收到的行会保留，下次「开始普查」从剩下的仓库接着走",
+										title: "停止后保留已有数据，点击开始普查可从有效断点继续",
 										onClick: () => censusAction("stop"),
 									}, "停止普查")
 									: createElement("button", {
 										key: "start", type: "button", className: "omkt-btn omkt-btn-outline",
 										style: styles.sourceMiniBtn, disabled: authBusy,
-										title: "现在就走一遍普查（不等缓存过期）；已收到的不重读，只补缺的",
+										title: "24 小时内从有效断点继续，断点过期后重新普查",
 										onClick: () => censusAction("start"),
 									}, "开始普查"),
 							])
