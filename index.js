@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.3.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "d2832abd6f66ecfa40a14a4db042b89849250a96e6b7f3ebe6337afc0f04bec6") throw new Error("client/client.js does not match the host");
+    if (digest !== "2222adcda3f16ae9488991287bd5c61c1838ba1344ff45090a6776541288bb9d") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.3.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -3034,9 +3034,7 @@ var SOURCE_BROWSE_CAPS = {
   // Three search requests (100 rows each) against a 10-per-minute anonymous
   // budget when there is no index yet; every query has tens of thousands of
   // hits, so that path is a slice by design and the three are ranked against
-  // each other before the cut. With a local index the cap is the merge's, not
-  // the request budget's: the index is filtered by the query *before* this cut,
-  // so up to 800 of its rows may enter the listing without costing a request.
+  // each other before the cut. The local index needs no network budget.
   "github-mcp": { pages: 3, items: 800 },
   "awesome-remote": { pages: 1, items: 1e3 },
   "awesome-list": { pages: 1, items: 5e3 }
@@ -3057,7 +3055,7 @@ function runSource(id, { query = "", perSource = 100, customSources = [], ...opt
     case "docker-catalog":
       return fetchDockerCatalog({ ...opts, limit: cap.items, pages: cap.pages }).then((r) => [id, r.items, r.note ? { note: r.note } : void 0]);
     case "github-mcp":
-      return fetchGithubMcp({ ...opts, query, limit: cap.items, pages: cap.pages }).then((r) => [id, r.items, r.note || r.index ? {
+      return fetchGithubMcp({ ...opts, query, limit: opts.githubIndex?.rows?.length || cap.items, pages: cap.pages }).then((r) => [id, r.items, r.note || r.index ? {
         note: r.note,
         index: r.index,
         dataAt: r.dataAt,
@@ -3078,8 +3076,11 @@ function runSource(id, { query = "", perSource = 100, customSources = [], ...opt
   }
 }
 function matchItem(item, query) {
-  const q = query.toLowerCase();
-  return item.title?.toLowerCase().includes(q) || item.description?.toLowerCase().includes(q) || item.author?.toLowerCase().includes(q) || // The install command is searchable too: "docker run mcp/fetch" should find
+  const q = query.trim().toLowerCase();
+  const repo = parseGitHub(query.trim());
+  const repository = typeof item.repository === "string" ? item.repository.toLowerCase() : "";
+  const target = repo ? `https://github.com/${repo.owner}/${repo.repo}`.toLowerCase() : null;
+  return target && repository.replace(/(?:\.git)?\/?$/, "") === target || repository.includes(q) || item.homepage?.toLowerCase?.().includes(q) || item.title?.toLowerCase().includes(q) || item.description?.toLowerCase().includes(q) || item.author?.toLowerCase().includes(q) || // The install command is searchable too: "docker run mcp/fetch" should find
   // `fetch`, and an endpoint hostname should find its remote server.
   JSON.stringify(item.install ?? {}).toLowerCase().includes(q) || (item.tags ?? []).some((t) => String(t).toLowerCase().includes(q));
 }
@@ -6853,6 +6854,421 @@ var featured_skills_default = [
         description: "Post-train LLMs with TRL (Transformers Reinforcement Learning) \u2014 SFT, DPO, GRPO, KTO, and reward-model training. Use when writing or debugging training code with the TRL Python API or the trl CLI."
       }
     ]
+  },
+  {
+    repo: "vercel-labs/skills",
+    root: "skills",
+    ref: "8b7df5bef938d3c127d803176b473fbaa7de3f72",
+    skills: [
+      {
+        name: "find-skills",
+        title: "find-skills",
+        description: "Helps users discover and install agent skills. Use when the user asks to find or install a skill, or asks whether one exists for a task. Skip ordinary how-to questions that need no new capability."
+      }
+    ]
+  },
+  {
+    repo: "cloudflare/skills",
+    root: "skills",
+    ref: "632f781b4a1f889050af7dbf70e83375135ba1ad",
+    skills: [
+      {
+        name: "agents-sdk",
+        title: "agents-sdk",
+        description: "Build, debug, or review Cloudflare Agents SDK applications using the agents package."
+      },
+      {
+        name: "artifacts",
+        title: "artifacts",
+        description: "Build, debug, or review code that uses Cloudflare Artifacts, Git-compatible versioned storage, from Workers, the REST API, or Git clients. Use for the env.ARTIFACTS binding, creating, forking, or importing repositories, repo-scoped tokens, and pushing commits from a Worker."
+      },
+      {
+        name: "basin",
+        title: "basin",
+        description: "Build and troubleshoot Cloudflare Basin analytics workflows with Basin Pipelines, Basin Catalog, and Basin SQL. Use for streaming data into R2 Iceberg tables, managing catalogs, or querying those tables; also use for requests using the former Data Platform, Pipelines, R2 Data Catalog, or R2 SQL names."
+      },
+      {
+        name: "cf-cli",
+        title: "cf-cli",
+        description: "Cloudflare's official cf CLI (1.0, generally available) \u2014 the recommended default CLI for all new and existing Cloudflare projects. Use for finding and running Cloudflare commands from the terminal \u2014 sign-in and profiles, cf cli search, cf schema, cf docs search, cf init/dev/build/deploy, migrating Wrangler projects with cf migrate, resource commands for DNS, zones, D1, KV, and R2 \u2014 and for choosing between cf and Wrangler in a project."
+      },
+      {
+        name: "cloudflare",
+        title: "cloudflare",
+        description: "Discover and choose Cloudflare products for apps, APIs, AI agents, storage, networking, and security. Use for architecture and product selection, including when the user describes a need without naming a Cloudflare product; then find the relevant skill or documentation. Also use when a Cloudflare-proxied site shows a Cloudflare error page, a `52x` status, a 1xxx error code, or a Cloudflare `403`, to decide whether to fix Cloudflare configuration or the origin."
+      },
+      {
+        name: "cloudflare-app-bootstrap",
+        title: "cloudflare-app-bootstrap",
+        description: "Get a Cloudflare Workers app to a working local request by connecting its bindings, secrets, and initial data, then verifying real application behavior. Use for app setup or onboarding after the project exists; use frameworks-on-cloudflare or cf-cli to create or configure the project, and wrangler or cf-cli for isolated commands."
+      },
+      {
+        name: "cloudflare-email-service",
+        title: "cloudflare-email-service",
+        description: "Implement or troubleshoot Cloudflare Email Sending and Email Routing integrations and their delivery configuration."
+      },
+      {
+        name: "cloudflare-one",
+        title: "cloudflare-one",
+        description: "Design, configure, troubleshoot, or review Cloudflare One Zero Trust and SASE deployments. Use cloudflare-one-migrations for migration planning from other vendors. Also use when an agent, script, crawler, or other non-browser client needs to reach a webpage or API protected by Cloudflare Access."
+      },
+      {
+        name: "cloudflare-one-migrations",
+        title: "cloudflare-one-migrations",
+        description: "Assess and plan migrations from existing VPN, SWG, or SASE platforms to Cloudflare One, including policy mapping, parity gaps, and rollout."
+      },
+      {
+        name: "durable-objects",
+        title: "durable-objects",
+        description: "Build, debug, or review Cloudflare Durable Objects code for persistent state and coordination."
+      },
+      {
+        name: "flagship",
+        title: "flagship",
+        description: "Build, debug, or review code that uses Cloudflare Flagship feature flags from Workers, OpenFeature SDKs, the evaluation API, or Wrangler. Use for the Flagship binding, targeting rules, percentage rollouts and A/B splits, kill switches, local flag stores, and flag-related API tokens."
+      },
+      {
+        name: "frameworks-on-cloudflare",
+        title: "frameworks-on-cloudflare",
+        description: "Build, migrate, and deploy web-framework applications on Cloudflare Workers. Use when a framework project such as Astro, SvelteKit, React Router, TanStack Start, Nuxt, Hono, or a React or Vue SPA targets Cloudflare, or when a framework repository contains Workers deployment configuration."
+      },
+      {
+        name: "gateway-workers",
+        title: "gateway-workers",
+        description: "Build, debug, or review Cloudflare Workers invoked by the Forward action in Gateway HTTP policies, including the GatewayMiddleware entrypoint, Gateway types, context, and continuation."
+      },
+      {
+        name: "k2",
+        title: "k2",
+        description: "Build and troubleshoot Cloudflare K2 or K2 Streams durable logs. Use for stream setup, producing from Workers or HTTP, configuring retention and inputs, and consuming through subscriptions."
+      },
+      {
+        name: "nextjs-on-cloudflare",
+        title: "nextjs-on-cloudflare",
+        description: "Build, migrate, and deploy Next.js apps on Cloudflare Workers with vinext. Use when starting a Next.js project on Cloudflare, moving an existing app to Workers, choosing between vinext and OpenNext, or setting up vinext for Workers. For setup, migration, or deployment, install vinext's upstream skills with `npx skills add cloudflare/vinext` if missing, then read and follow the applicable skill and docs."
+      },
+      {
+        name: "programmable-flow-protection",
+        title: "programmable-flow-protection",
+        description: "Write, verify, test, debug, review, or deploy Cloudflare Programmable Flow Protection (PFP) programs, C compiled to eBPF that passes or drops UDP packets for Magic Transit. Use for `cf_ebpf_main`, pfp-tools, pfp-verifier errors, PCAP debugging, PFP rules, state, challenges, and parameter maps, and for custom UDP protocols, such as gaming or VoIP, that must survive spoofed floods."
+      },
+      {
+        name: "sandbox-migrate-to-next",
+        title: "sandbox-migrate-to-next",
+        description: "Migrate Cloudflare Sandbox apps from stable @cloudflare/sandbox to @cloudflare/sandbox@next (SDK 1.0 preview). Use sandbox-next for apps already on the preview."
+      },
+      {
+        name: "sandbox-next",
+        title: "sandbox-next",
+        description: "Build or maintain Cloudflare Sandbox apps on @cloudflare/sandbox@next (SDK 1.0 preview). Use sandbox-migrate-to-next when porting a stable app."
+      },
+      {
+        name: "sandbox-stable",
+        title: "sandbox-stable",
+        description: "Build or maintain Cloudflare Sandbox apps on the stable @cloudflare/sandbox package. Use sandbox-next for preview apps and sandbox-migrate-to-next for stable-to-preview migrations."
+      },
+      {
+        name: "turnstile-spin",
+        title: "turnstile-spin",
+        description: "Set up, repair, or migrate to Cloudflare Turnstile bot verification in an existing frontend and backend, including server-side Siteverify."
+      },
+      {
+        name: "web-perf",
+        title: "web-perf",
+        description: "Audit, diagnose, or optimize website loading and interaction performance, Core Web Vitals, and Lighthouse performance scores."
+      },
+      {
+        name: "workers-best-practices",
+        title: "workers-best-practices",
+        description: "Cloudflare Workers best practices for production applications. Use when writing, reviewing, or configuring Workers."
+      },
+      {
+        name: "workers-development",
+        title: "workers-development",
+        description: "Run, inspect, and debug Cloudflare Workers during local development with cf dev, wrangler dev, or the Cloudflare Vite plugin, using Local Explorer to read and seed binding data and query local traces and logs. Also routes production debugging to Workers observability. Use for debugging requests whether or not the project uses Wrangler."
+      },
+      {
+        name: "workers-profiling",
+        title: "workers-profiling",
+        description: "Profile or debug CPU usage and memory allocation in deployed Cloudflare Workers and Durable Objects. Then use this information to optimize your code."
+      },
+      {
+        name: "wrangler",
+        title: "wrangler",
+        description: "Run or troubleshoot Wrangler CLI commands in existing projects that still have a wrangler.jsonc, wrangler.json, or wrangler.toml file, including local development, Previews, deployment, and resource management. Cloudflare CLI (cf) 1.0 is the recommended default for all new applications, and existing Wrangler projects are advised to attempt migrating to cf with cf migrate."
+      }
+    ]
+  },
+  {
+    repo: "getsentry/skills",
+    root: "skills",
+    ref: "c6bfe453920f579a497019f3b03e8adbf182c32d",
+    skills: [
+      {
+        name: "agents-md",
+        title: "agents-md",
+        description: "Creates and maintains concise AGENTS.md and CLAUDE.md project instruction files. Use when asked to create AGENTS.md, update AGENTS.md, maintain agent docs, set up CLAUDE.md, document repository agent conventions, or keep coding-agent instructions minimal and reference-backed."
+      },
+      {
+        name: "blog-writing-guide",
+        title: "blog-writing-guide",
+        description: `Write, review, and improve blog posts for the Sentry engineering blog following Sentry's specific writing standards, voice, and quality bar. Use this skill whenever someone asks to write a blog post, draft a technical article, review blog content, improve a draft, write a product announcement, create an engineering deep-dive, or produce any written content destined for the Sentry blog or developer audience. Also trigger when the user mentions "blog post," "blog draft," "write-up," "announcement post," "engineering post," "deep dive," "postmortem," or asks for help with technical writing for Sentry. Even if the user just says "help me write about [feature/topic]" \u2014 if it sounds like it could become a Sentry blog post, use this skill.`
+      },
+      {
+        name: "brand-guidelines",
+        title: "brand-guidelines",
+        description: "Write copy following Sentry brand guidelines. Use when writing UI text, error messages, empty states, onboarding flows, 404 pages, documentation, marketing copy, or any user-facing content. Covers both Plain Speech (default) and Sentry Voice tones."
+      },
+      {
+        name: "browse-local-sentry",
+        title: "browse-local-sentry",
+        description: "Connects an agent's browser to a local Sentry dev server (dev-ui on *.dev.getsentry.net or the full devserver)."
+      },
+      {
+        name: "claude-settings-audit",
+        title: "claude-settings-audit",
+        description: "Analyze a repository to generate recommended Claude Code settings.json permissions. Use when setting up a new project, auditing existing settings, or determining which read-only bash commands to allow. Detects tech stack, build tools, and monorepo structure."
+      },
+      {
+        name: "code-review",
+        title: "code-review",
+        description: "Perform code reviews following Sentry engineering practices. Use when reviewing pull requests, examining code changes, or providing feedback on code quality. Covers security, performance, testing, and design review."
+      },
+      {
+        name: "code-simplifier",
+        title: "code-simplifier",
+        description: 'Simplifies and refines code for clarity, consistency, and maintainability while preserving all functionality. Use when asked to "simplify code", "clean up code", "refactor for clarity", "improve readability", or review recently modified code for elegance. Focuses on project-specific best practices.'
+      },
+      {
+        name: "commit",
+        title: "commit",
+        description: "Use for every request to commit changes or draft a commit message. Creates Sentry-style conventional commits with issue references."
+      },
+      {
+        name: "create-branch",
+        title: "create-branch",
+        description: 'Create a git branch following Sentry naming conventions. Use when asked to "create a branch", "new branch", "start a branch", "make a branch", "switch to a new branch", or when starting new work on the default branch.'
+      },
+      {
+        name: "django-access-review",
+        title: "django-access-review",
+        description: 'Django access control and IDOR security review. Use when reviewing Django views, DRF viewsets, ORM queries, or any Python/Django code handling user authorization. Trigger keywords: "IDOR", "access control", "authorization", "Django permissions", "object permissions", "tenant isolation", "broken access".'
+      },
+      {
+        name: "django-perf-review",
+        title: "django-perf-review",
+        description: 'Django performance code review. Use when asked to "review Django performance", "find N+1 queries", "optimize Django", "check queryset performance", "database performance", "Django ORM issues", or audit Django code for performance problems.'
+      },
+      {
+        name: "doc-coauthoring",
+        title: "doc-coauthoring",
+        description: "Guide users through a structured workflow for co-authoring documentation. Use when user wants to write documentation, proposals, technical specs, decision docs, or similar structured content. This workflow helps users efficiently transfer context, refine content through iteration, and verify the doc works for readers. Trigger when user mentions writing docs, creating proposals, drafting specs, or similar documentation tasks."
+      },
+      {
+        name: "document-api-endpoint",
+        title: "document-api-endpoint",
+        description: 'Document and type a Sentry API endpoint. Write or fix @extend_schema decorators, specify response TypedDicts, type request parameters, correct type drift between the declared schema and the runtime response, and validate the generated spec. Use when asked to "document an endpoint", "add OpenAPI docs", "add/fix @extend_schema", "type an endpoint response", "fix the response type", "fix type drift", "reuse a response type", "split an overloaded endpoint", "specify the response schema", "add a TypedDict response", "migrate a legacy api-docs path", "fix a parameter type", or "make an endpoint public" / "promote an endpoint" (promotion is one section here).'
+      },
+      {
+        name: "find-bugs",
+        title: "find-bugs",
+        description: "Find bugs, security vulnerabilities, and code quality issues in local branch changes. Use when asked to review changes, find bugs, security review, or audit code on the current branch."
+      },
+      {
+        name: "gh-review-requests",
+        title: "gh-review-requests",
+        description: 'Fetch unread GitHub notifications for open PRs where review is requested from a specified team or opened by a team member. Use when asked to "find PRs I need to review", "show my review requests", "what needs my review", "fetch GitHub review requests", or "check team review queue".'
+      },
+      {
+        name: "gha-security-review",
+        title: "gha-security-review",
+        description: 'GitHub Actions security review for workflow exploitation vulnerabilities. Use when asked to "review GitHub Actions", "audit workflows", "check CI security", "GHA security", "workflow security review", or review .github/workflows/ for pwn requests, expression injection, credential theft, and supply chain attacks. Exploitation-focused with concrete PoC scenarios.'
+      },
+      {
+        name: "iterate-pr",
+        title: "iterate-pr",
+        description: "Iterate on a PR until actionable CI passes and high/medium review feedback is addressed. Use for PR CI failures, review feedback, or green-check loops; do not wait for human approval, draft status, or merge gates."
+      },
+      {
+        name: "pr-link-issue",
+        title: "pr-link-issue",
+        description: `Append a GitHub issue link and its Linear ticket to the current PR's description. Use when asked to "link issue to pr", "fill in issue and linear in pr", "add issue refs to pr", or when given a GitHub issue URL and asked to attach it to the current PR. Resolves the Linear ticket automatically from the issue's linear-linkback comment.`
+      },
+      {
+        name: "pr-screenshots",
+        title: "pr-screenshots",
+        description: "Capture screenshots of the Sentry UI in a web browser, lay them out in a pull request description as before/after tables, and upload them with `gh --attach`."
+      },
+      {
+        name: "pr-writer",
+        title: "pr-writer",
+        description: "Create or refresh reviewer-facing PR titles and descriptions. Use when opening a PR, updating its title or body, or preparing branch changes for review."
+      },
+      {
+        name: "presentation-creator",
+        title: "presentation-creator",
+        description: 'Create data-driven presentation slides using React, Vite, and Recharts with Sentry branding. Use when asked to "create a presentation", "build slides", "make a deck", "create a data presentation", "build a Sentry presentation". Scaffolds a complete slide-based app with charts, animations, and single-file HTML output.'
+      },
+      {
+        name: "prompt-optimizer",
+        title: "prompt-optimizer",
+        description: "Creates, optimizes, and iteratively refines agent prompts, system prompts, developer prompts, and reusable prompt templates. Use when asked to improve a prompt, optimize a system prompt, rewrite an agent prompt, tune prompt wording, make a prompt more reliable, port prompts between OpenAI, Claude, or Gemini, or build prompt evals."
+      },
+      {
+        name: "review-loop",
+        title: "review-loop",
+        description: "Use when asked to loop on adversarially reviewing something. Reviews, fixes the findings, and repeats until a fresh review is clean."
+      },
+      {
+        name: "secret-serialization",
+        title: "secret-serialization",
+        description: 'Finds secrets, tokens, passwords, and API keys that can leak through generated serialization: Python dataclass repr and asdict, attrs, pydantic model_dump, NamedTuple, JavaScript JSON.stringify and util.inspect, structured logs, tracing spans, and error reports. Use when asked to "check for secret serialization", "credential in repr", "repr=False audit", "secret in spans", "token in logs", or when a change adds a credential field to a dataclass, model, or config object, or adds code that stringifies whole objects or every kwarg into telemetry.'
+      },
+      {
+        name: "security-model",
+        title: "security-model",
+        description: `Define, review, or update SECURITY_MODEL.md files that tell security review tools a repository's threat model, trust boundaries, invariants, reportable finding classes, and exclusions. Use when asked to "write a security model", "threat model this repo for scanners", "define security review scope", "what counts as a vulnerability here", "update SECURITY_MODEL.md", "why did the scanner flag or miss this", or to check whether existing security guidance still matches the code. Not for running a security review or editing the SECURITY.md disclosure policy.`
+      },
+      {
+        name: "security-review",
+        title: "security-review",
+        description: 'Security code review for vulnerabilities. Use when asked to "security review", "find vulnerabilities", "check for security issues", "audit security", "OWASP review", or review code for injection, XSS, authentication, authorization, cryptography issues. Provides systematic review with confidence-based reporting.'
+      },
+      {
+        name: "skill-scanner",
+        title: "skill-scanner",
+        description: 'Scan agent skills for security issues. Use when asked to "scan a skill", "audit a skill", "review skill security", "check skill for injection", "validate SKILL.md", or assess whether an agent skill is safe to install. Checks for prompt injection, malicious scripts, excessive permissions, secret exposure, and supply chain risks.'
+      },
+      {
+        name: "skill-writer",
+        title: "skill-writer",
+        description: 'Create, synthesize, and iteratively improve agent skills following the Agent Skills specification. Use when asked to "create a skill", "write a skill", "synthesize sources into a skill", "improve a skill from positive/negative examples", "update a skill", or "maintain skill docs and registration". Handles source capture, precision passes, authoring, registration, and validation.'
+      },
+      {
+        name: "sred-project-organizer",
+        title: "sred-project-organizer",
+        description: "Take a list of projects and their related documentation, and organize them into the SRED format for submission."
+      },
+      {
+        name: "sred-work-summary",
+        title: "sred-work-summary",
+        description: "Go back through the previous year of work and create a Notion doc that groups relevant links into projects that can then be documented as SRED projects."
+      },
+      {
+        name: "triage-frontend-issues",
+        title: "triage-frontend-issues",
+        description: 'Triage new issues in the Sentry `javascript` project by archiving non-actionable noise. Use when asked to "triage issues", "triage the javascript project", "archive non-actionable issues", "triage new frontend issues", or "clean up the sentry/javascript queue". Operates only on the sentry/javascript project, only archives (never resolves), and always archives with `untilEscalating`.'
+      },
+      {
+        name: "typing-exclusion-worker",
+        title: "typing-exclusion-worker",
+        description: "Python typing exclusion worker: remove assigned mypy exclusion modules in small scoped batches, fix typing issues, run validation, and produce a structured completion summary. Use when running parallel typing-debt workers or when asked to remove modules from pyproject mypy exclusion overrides."
+      }
+    ]
+  },
+  {
+    repo: "resend/resend-skills",
+    root: "skills",
+    ref: "b4409c4884fcfd2591a796d5d4e23ec1fb9473be",
+    skills: [
+      {
+        name: "agent-email-inbox",
+        title: "agent-email-inbox",
+        description: `Use when building any system where email content triggers actions \u2014 AI agent inboxes, automated support handlers, email-to-task pipelines, or any workflow processing untrusted inbound email. Always use this skill when the user wants to receive emails and act on them programmatically, even if they don't mention "agent" \u2014 the skill contains critical security patterns (sender allowlists, content filtering, sandboxed processing) that prevent untrusted email from controlling your system.`
+      },
+      {
+        name: "email-best-practices",
+        title: "email-best-practices",
+        description: "Use when building email features, emails going to spam, high bounce rates, setting up SPF/DKIM/DMARC authentication, implementing email capture, ensuring compliance (CAN-SPAM, GDPR, CASL), handling webhooks, retry logic, making emails accessible (alt text, headings, contrast, screen readers), or deciding transactional vs marketing."
+      },
+      {
+        name: "react-email",
+        title: "react-email",
+        description: "Use when building HTML email templates with React components, adding a visual email editor to an application using the React Email visual editor, rendering emails to HTML, or sending emails with Resend. Covers welcome emails, password resets, notifications, order confirmations, newsletters, transactional emails, and the embeddable email editor component."
+      },
+      {
+        name: "resend",
+        title: "resend",
+        description: 'Use when working with the Resend email API \u2014 sending transactional emails (single or batch), receiving inbound emails via webhooks, managing email templates, tracking delivery events, managing domains, contacts, broadcasts, webhooks, API keys, inboxes (threads, labels, drafts, replies), automations, events, viewing API request logs, checking account usage and quotas, or setting up the Resend SDK. Always use this skill when the user mentions Resend, even for simple tasks like "send an email with Resend" \u2014 the skill contains critical gotchas (idempotency keys, webhook verification, template variable syntax) that prevent common production issues.'
+      },
+      {
+        name: "resend-cli",
+        title: "resend-cli",
+        description: "Operate the Resend platform from the terminal \u2014 send emails (including React Email .tsx templates via --react-email), manage domains, contacts, broadcasts, templates, webhooks, API keys, logs, automations, and events via the `resend` CLI. Use when the user wants to run Resend commands in the shell, scripts, or CI/CD pipelines, or send/preview React Email templates. Always load this skill before running `resend` commands \u2014 it contains the non-interactive flag contract and gotchas that prevent silent failures."
+      }
+    ]
+  },
+  {
+    repo: "microsoft/skills",
+    root: ".github/skills",
+    ref: "a50fc3f32c922763fef923d8ce4623fd5badbf73",
+    skills: [
+      {
+        name: "applicationinsights-web-ts",
+        title: "applicationinsights-web-ts",
+        description: "Instrument browser/web apps with the Application Insights JavaScript SDK (@microsoft/applicationinsights-web). Use for Real User Monitoring (RUM) \u2014 page views, clicks, AJAX/fetch dependencies, exceptions, custom events, and browser-side GenAI agent traces correlated to backend OpenTelemetry traces. Covers SDK Loader Script and npm setup, framework extensions (React, React Native, Angular), Click Analytics, telemetry initializers, and OTel GenAI semantic conventions for agent/tool/model spans emitted from the browser."
+      },
+      {
+        name: "cloud-solution-architect",
+        title: "cloud-solution-architect",
+        description: "Transform the agent into a Cloud Solution Architect following Azure Architecture Center best practices. Use when designing cloud architectures, reviewing system designs, selecting architecture styles, applying cloud design patterns, making technology choices, or conducting Well-Architected Framework reviews."
+      },
+      {
+        name: "continual-learning",
+        title: "continual-learning",
+        description: "Guide for implementing continual learning in AI coding agents \u2014 hooks, memory scoping, reflection patterns. Use when setting up learning infrastructure for agents."
+      },
+      {
+        name: "copilot-sdk",
+        title: "copilot-sdk",
+        description: "Build applications powered by GitHub Copilot using the Copilot SDK. Use when creating programmatic integrations with Copilot across Node.js/TypeScript, Python, Go, or .NET. Covers session management, custom tools, streaming, hooks, MCP servers, BYOK providers, session persistence, custom agents, skills, and deployment patterns. Requires GitHub Copilot CLI installed and a GitHub Copilot subscription (unless using BYOK)."
+      },
+      {
+        name: "debugview",
+        title: "debugview",
+        description: 'Sysinternals DebugView CLI (DbgViewCli) for capturing and analyzing usermode and kernel-mode Windows debug output from the command line. USE FOR: capturing OutputDebugString output, kernel DbgPrint/KdPrint capture, boot-time debug logging, remote debug monitoring, filtering debug output by PID or process name, crash dump analysis, automated debug capture with bounded execution. DO NOT USE FOR: non-Windows platforms, application-level logging frameworks (log4j, serilog), Azure Monitor or cloud telemetry, ETW tracing (use WPR/xperf instead), user-mode crash dumps (use WinDbg). Triggers: "debug output", "DbgView", "DebugView", "kernel debug", "capture debug logs", "boot logging", "OutputDebugString", "DbgPrint", "KdPrint", "remote debug monitor", "debug capture CLI".'
+      },
+      {
+        name: "entra-agent-id",
+        title: "entra-agent-id",
+        description: 'Microsoft Entra Agent ID (preview) for creating OAuth2-capable AI agent identities via Microsoft Graph beta API. Covers Agent Identity Blueprints, BlueprintPrincipals, Agent Identities, required permissions, sponsors, and Workload Identity Federation. Includes Microsoft Entra SDK for AgentID (containerized sidecar) for polyglot agent authentication (Docker/Kubernetes), 3P agent integration, autonomous and interactive agent patterns. Triggers: "agent identity", "agent id", "Agent Identity Blueprint", "BlueprintPrincipal", "entra agent", "agent identity provisioning", "Graph agent identity", "entra sidecar", "agent id sidecar", "auth sidecar", "3P agent", "third-party agent identity", "polyglot agent auth".'
+      },
+      {
+        name: "frontend-design-review",
+        title: "frontend-design-review",
+        description: "Review and create distinctive, production-grade frontend interfaces with high design quality and design system compliance. Evaluates using three pillars: frictionless insight-to-action, quality craft, and trustworthy building. USE FOR: PR reviews, design reviews, accessibility audits, design system compliance checks, creative frontend design, UI code review, component reviews, responsive design checks, theme testing, and creating memorable UI. DO NOT USE FOR: Backend API reviews, database schema reviews, infrastructure or DevOps work, pure business logic without UI, or non-frontend code."
+      },
+      {
+        name: "github-issue-creator",
+        title: "github-issue-creator",
+        description: "Convert raw notes, error logs, voice dictation, or screenshots into crisp GitHub-flavored markdown issue reports. Use when the user pastes bug info, error messages, or informal descriptions and wants a structured GitHub issue. Supports images/GIFs for visual evidence."
+      },
+      {
+        name: "kql",
+        title: "kql",
+        description: "KQL language expertise for writing correct, efficient Kusto Query Language queries. Covers syntax gotchas, join patterns, dynamic types, datetime pitfalls, regex patterns, serialization, memory management, result-size discipline, and advanced functions (geo, vector, graph). USE THIS SKILL whenever writing, debugging, or reviewing KQL queries \u2014 even simple ones \u2014 because the gotchas section prevents the most common errors that waste tool calls and cause expensive retry cascades. Trigger on: KQL, Kusto, ADX, Azure Data Explorer, Fabric Real-Time Intelligence, EventHouse, Log Analytics, log analysis, data exploration, time series, anomaly detection, summarize, where clause, join, extend, project, let statement, parse operator, extract function, any mention of pipe-forward query syntax."
+      },
+      {
+        name: "mcp-builder",
+        title: "mcp-builder",
+        description: "Guide for creating high-quality MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. Use when building MCP servers to integrate external APIs or services, whether in Python (FastMCP), Node/TypeScript (MCP SDK), or C#/.NET (Microsoft MCP SDK)."
+      },
+      {
+        name: "microsoft-docs",
+        title: "microsoft-docs",
+        description: `Understand Microsoft technologies by querying official documentation. Use whenever the user asks how something works, wants tutorials, needs configuration options, limits, quotas, or best practices for any Microsoft technology (Azure, .NET, M365, Windows, Power Platform, etc.)\u2014even if they don't mention "docs." If the question is about understanding a concept rather than writing code, this is the right skill.`
+      },
+      {
+        name: "podcast-generation",
+        title: "podcast-generation",
+        description: "Generate AI-powered podcast-style audio narratives using Azure OpenAI's GPT Realtime Mini model via WebSocket. Use when building text-to-speech features, audio narrative generation, podcast creation from content, or integrating with Azure OpenAI Realtime API for real audio output. Covers full-stack implementation from React frontend to Python FastAPI backend with WebSocket streaming."
+      },
+      {
+        name: "skill-creator",
+        title: "skill-creator",
+        description: "Guide for creating effective skills for AI coding agents working with Azure SDKs and Microsoft Foundry services. Use when creating new skills or updating existing skills."
+      }
+    ]
   }
 ];
 
@@ -7758,7 +8174,7 @@ var SLICES = {
     minStars: 5,
     // Nine bands cover the floor; the extra headroom is for tie blocks, where
     // the descent has to spend one band proving it cannot page past 1,000.
-    maxWindows: 16
+    maxWindows: 30
   },
   // ClawHub publishes no total, so this is a safety cap rather than a slice of
   // a known population: 100 pages of 20 is where a background walk stops.
@@ -7771,11 +8187,8 @@ var FULL_SLICES = {
     pageSize: 100,
     pacingMs: 6500,
     pagesPerWindow: 10,
-    // No floor: the population becomes every repository with the topic. The
-    // descent then ends by proving the 0-star band is wider than a window,
-    // which is reported like any other unreachable tie block.
     minStars: 0,
-    maxWindows: 80
+    maxWindows: 180
   },
   clawhub: { target: 6e4, pageSize: 20, pacingMs: 3e3, maxPages: 3e3 }
 };
@@ -7792,11 +8205,11 @@ function normalizeModes(modes) {
   for (const id of WALK_SOURCES) out[id] = modes?.[id] === "full" ? "full" : "slice";
   return out;
 }
-function limitsForModes(modes) {
+function limitsForModes(modes, previousRows = 0) {
   const full = WALK_SOURCES.some((id) => modes?.[id] === "full");
   return {
     maxRequests: full ? MAX_RUN_REQUESTS_FULL : MAX_RUN_REQUESTS,
-    maxRows: full ? SKILL_INDEX_MAX_ROWS_FULL : SKILL_INDEX_MAX_ROWS
+    maxRows: full || previousRows > SKILL_INDEX_MAX_ROWS ? SKILL_INDEX_MAX_ROWS_FULL : SKILL_INDEX_MAX_ROWS
   };
 }
 function sameWalkSelection(modes, full) {
@@ -7885,6 +8298,37 @@ function emptyCursors() {
   }
   return cursors;
 }
+function normalizeRanges(cursor) {
+  if (cursor.ranges === void 0) return {};
+  const { hi, ranges } = cursor;
+  if (!Number.isSafeInteger(hi) || hi < 0 || !Array.isArray(ranges) || !ranges.length || ranges.length > 180) {
+    throw new Error("GitHub \u521B\u5EFA\u65F6\u95F4\u5206\u6BB5\u6E38\u6807\u65E0\u6548");
+  }
+  let last = -1;
+  for (const range of ranges) {
+    if (!Array.isArray(range) || range.length !== 2 || !range.every(Number.isSafeInteger) || range[0] <= last || range[1] < range[0] || range[1] > 253402300799) {
+      throw new Error("GitHub \u521B\u5EFA\u65F6\u95F4\u5206\u6BB5\u8D8A\u754C\u6216\u91CD\u53E0");
+    }
+    last = range[1];
+  }
+  return { ranges: ranges.map((range) => [...range]) };
+}
+function githubQualifier(cursor, minStars) {
+  if (!cursor.ranges) return cursor.hi === null ? `stars:>=${minStars}` : `stars:${minStars}..${cursor.hi}`;
+  const dates = cursor.ranges[0].map((seconds) => new Date(seconds * 1e3).toISOString().replace(".000Z", "Z"));
+  return `stars:${cursor.hi} created:${dates.join("..")}`;
+}
+function splitGithubRange(cursor, raw, now) {
+  const [[start, end], ...pending] = cursor.ranges ?? [[0, Math.floor(now() / 1e3)]];
+  if (start === end) return false;
+  const dates = raw.map((repo) => Math.floor(Date.parse(repo.created_at) / 1e3)).filter((t) => t >= start && t <= end).sort((a, b) => a - b);
+  if (!dates.length) return false;
+  const middle = dates[Math.floor((dates.length - 1) / 2)];
+  const cut = middle < end ? middle : Math.floor((start + end) / 2);
+  cursor.ranges = [[start, cut], [cut + 1, end], ...pending];
+  cursor.page = 0;
+  return true;
+}
 function normalizeCursor(raw) {
   const held = raw && typeof raw === "object" ? raw : {};
   return {
@@ -7894,6 +8338,8 @@ function normalizeCursor(raw) {
     done: held.done === true,
     rows: Number.isFinite(held.rows) && held.rows > 0 ? Math.floor(held.rows) : 0,
     total: Number.isFinite(held.total) ? held.total : void 0,
+    ...normalizeRanges(held),
+    ...Array.isArray(held.gaps) && held.gaps.length ? { gaps: held.gaps.filter((gap) => typeof gap === "string") } : {},
     hi: Number.isFinite(held.hi) ? held.hi : null,
     windows: Number.isFinite(held.windows) && held.windows > 0 ? Math.floor(held.windows) : 0
   };
@@ -7903,7 +8349,7 @@ function cursorsForWalk(previousCursors, previousModes, modes, { restartComplete
   const cursors = normalizeCursors(previousCursors);
   for (const id of WALK_SOURCES) {
     if (modes?.[id] === before[id] && !(restartCompleted && cursors[id].done)) continue;
-    cursors[id] = { ...cursors[id], done: false, page: 0, windows: 0, hi: null, cursor: null, sampleStartedAt: new Date(now()).toISOString() };
+    cursors[id] = { ...emptyCursors()[id], rows: cursors[id].rows, sampleStartedAt: new Date(now()).toISOString() };
   }
   return cursors;
 }
@@ -7950,25 +8396,23 @@ async function walkSkillIndex({
   let requests = 0;
   let partial = null;
   const aborted = () => signal?.aborted === true;
-  const baselineIds = {};
-  for (const source of WALK_SOURCES) baselineIds[source] = /* @__PURE__ */ new Set();
+  const generations = Object.fromEntries(WALK_SOURCES.map((id) => [id, Date.parse(state[id].sampleStartedAt ?? "")]));
+  const heldIds = /* @__PURE__ */ Object.create(null);
+  for (const source of WALK_SOURCES) heldIds[source] = /* @__PURE__ */ new Set();
   for (const row of Array.isArray(previous) ? previous : []) {
     const id = String(row?.id ?? "");
     const source = String(row?.source ?? "");
-    const ids = baselineIds[source];
+    const ids = heldIds[source];
     if (!id || !ids) continue;
-    const generation = Date.parse(state[source]?.sampleStartedAt ?? "");
+    const generation = generations[source];
     if (Number.isFinite(generation) && !(Date.parse(row.lastSeen ?? "") >= generation)) continue;
     ids.add(id);
   }
-  const heldOf = (source) => {
-    const ids = new Set(baselineIds[source]);
-    for (const row of byId.values()) if (row.source === source) ids.add(row.id);
-    return ids.size;
-  };
+  const heldOf = (source) => heldIds[source].size;
   const keep = (source, items, at) => {
     for (const item of items ?? []) {
       if (!item?.id) continue;
+      heldIds[source].add(item.id);
       const held = byId.get(item.id);
       byId.set(item.id, { ...item, firstSeen: held?.firstSeen ?? at, lastSeen: at });
     }
@@ -7996,7 +8440,7 @@ async function walkSkillIndex({
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS2)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS2)
     });
     const status = Number(response?.status ?? 0);
-    if (status === 429 || status === 403 && Number(response?.headers?.get?.("x-ratelimit-remaining")) === 0) {
+    if (status === 429 || status === 403 && response?.headers?.get?.("x-ratelimit-remaining") === "0") {
       const retryAfter = Number(response?.headers?.get?.("retry-after"));
       const reset = Number(response?.headers?.get?.("x-ratelimit-reset"));
       const err = new Error(`${source} rate limited`);
@@ -8024,87 +8468,87 @@ async function walkSkillIndex({
       source,
       page,
       cursors: JSON.parse(JSON.stringify(state)),
+      truncations: [...truncations],
       items: byId,
       at
     });
   };
   async function walkGithubWindows(cursor, plan) {
     const windowMax = plan.pagesPerWindow * plan.pageSize;
-    let firstOfSource = true;
-    let bandStartRows = cursor.rows;
-    while (!cursor.done) {
-      const qualifier = cursor.hi === null ? `stars:>=${plan.minStars}` : `stars:${plan.minStars}..${cursor.hi}`;
-      const page = cursor.page + 1;
-      if (page === 1) bandStartRows = cursor.rows;
-      if (page > plan.pagesPerWindow) {
-        cursor.page = 0;
-        continue;
-      }
-      let body;
-      try {
-        const query = `${GITHUB_QUERY} ${qualifier}`;
-        const url = `${GITHUB_SEARCH}?q=${encodeURIComponent(query)}&sort=stars&order=desc&per_page=${plan.pageSize}&page=${page}`;
-        body = await ask("github", url, plan.pacingMs, firstOfSource);
-      } catch (err) {
-        partial = reasonOf(err, { maxRequests, requests });
+    let first = true;
+    for (const reason of cursor.gaps ?? []) truncations.push({ source: "github", reason });
+    const recordGap = (reason) => {
+      (cursor.gaps ??= []).push(reason);
+      truncations.push({ source: "github", reason });
+    };
+    const nextRange = () => {
+      cursor.page = 0;
+      if (cursor.ranges && cursor.ranges.length > 1) {
+        cursor.ranges.shift();
         return;
       }
-      firstOfSource = false;
+      delete cursor.ranges;
+      if (cursor.hi <= plan.minStars) cursor.done = true;
+      else cursor.hi -= 1;
+    };
+    if (cursor.page >= plan.pagesPerWindow) cursor.page = 0;
+    if (cursor.ranges && cursor.hi < plan.minStars) throw new Error("GitHub \u7EED\u4F20\u661F\u6570\u4F4E\u4E8E\u5F53\u524D\u8303\u56F4");
+    while (!cursor.done) {
+      if (!cursor.page && cursor.windows >= plan.maxWindows) {
+        recordGap(`\u7A97\u53E3\u6570\u4E0A\u9650 ${plan.maxWindows}\uFF0C\u5DF2\u6536\u5F55 ${cursor.rows} \u6761`);
+        cursor.done = true;
+        break;
+      }
+      const query = `${GITHUB_QUERY} ${githubQualifier(cursor, plan.minStars)}`;
+      const page = cursor.page + 1;
+      let body;
+      try {
+        const url = `${GITHUB_SEARCH}?q=${encodeURIComponent(query)}&sort=stars&order=desc&per_page=${plan.pageSize}&page=${page}`;
+        body = await ask("github", url, plan.pacingMs, first);
+        if (!Number.isSafeInteger(body.total_count) || body.total_count < 0 || body.items.some((row) => !row?.full_name || !Number.isSafeInteger(row.stargazers_count))) {
+          throw new Error("GitHub \u8FD4\u56DE\u4E86\u65E0\u6548\u7684\u4ED3\u5E93\u603B\u6570\u3001\u540D\u79F0\u6216 Star \u6570\u91CF");
+        }
+        if (!body.items.length && body.total_count > (page - 1) * plan.pageSize) {
+          throw new Error("GitHub \u5728\u5230\u8FBE\u76EE\u5F55\u672B\u5C3E\u524D\u8FD4\u56DE\u4E86\u7A7A\u9875");
+        }
+      } catch (err) {
+        partial = `${reasonOf(err, { maxRequests, requests })}\uFF08${query}\uFF0C\u7B2C ${page} \u9875\uFF09`;
+        return;
+      }
+      first = false;
       const at = new Date(now()).toISOString();
-      const raw = Array.isArray(body?.items) ? body.items : [];
-      const total = Number(body?.total_count);
-      if (Number.isFinite(total) && cursor.hi === null) cursor.total = total;
-      cursor.page = page;
+      const { items: raw, total_count: total } = body;
+      if (cursor.hi === null && page === 1) cursor.total = total;
       if (page === 1) cursor.windows += 1;
-      keep("github", raw.map(githubRepoItem).filter(Boolean), at);
+      cursor.page = page;
+      keep("github", raw.map(githubRepoItem), at);
       cursor.rows = heldOf("github");
-      tick("github", cursor.page, at);
-      if (raw.length === 0 || cursor.rows >= plan.target) {
+      const filled = total > windowMax;
+      const morePages = page * plan.pageSize < Math.min(total, windowMax);
+      const split = filled && cursor.ranges && page === 1 && splitGithubRange(cursor, raw, now);
+      if (!split && !morePages) {
+        if (!filled && cursor.ranges) nextRange();
+        else if (!filled) cursor.done = true;
+        else {
+          const lowest = Math.min(...raw.map((repo) => repo.stargazers_count));
+          if (!cursor.ranges && lowest < (cursor.hi ?? Infinity)) {
+            cursor.hi = lowest;
+            cursor.page = 0;
+          } else if (cursor.ranges || !splitGithubRange(cursor, raw, now)) {
+            const range = githubQualifier(cursor, plan.minStars);
+            recordGap(`stars:${cursor.hi} \u8D85\u51FA\u5355\u6B21\u67E5\u8BE2\u5BB9\u91CF\uFF0C\u65E0\u6CD5\u7EE7\u7EED\u6536\u7A84\uFF08${range}\uFF09`);
+            nextRange();
+          }
+        }
+      }
+      if (!cursor.done && cursor.rows >= plan.target) {
+        recordGap(`\u6536\u5F55\u4E0A\u9650 ${plan.target} \u6761\uFF0C\u4ECD\u6709\u672A\u8BFB\u53D6\u7684\u4ED3\u5E93`);
         cursor.done = true;
-        break;
       }
-      const pagesInWindow = Math.min(
-        plan.pagesPerWindow,
-        Math.max(1, Math.ceil((Number.isFinite(total) ? total : windowMax) / plan.pageSize))
-      );
-      if (page < pagesInWindow) continue;
-      if (Number.isFinite(total) && total <= windowMax) {
-        cursor.done = true;
-        break;
+      if (cursor.done && !cursor.gaps?.length && cursor.total > cursor.rows) {
+        recordGap(`GitHub \u62A5\u544A ${cursor.total} \u4E2A\u4ED3\u5E93\uFF0C\u53BB\u91CD\u540E\u6536\u5F55 ${cursor.rows} \u4E2A\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9`);
       }
-      const lowest = raw.reduce((min, repo) => {
-        const stars = Number(repo?.stargazers_count);
-        return Number.isFinite(stars) && stars < min ? stars : min;
-      }, Infinity);
-      if (!Number.isFinite(lowest)) {
-        cursor.done = true;
-        break;
-      }
-      const gained = cursor.rows - bandStartRows;
-      const bandCeiling = cursor.hi;
-      const repeatsBand = !(lowest < (bandCeiling ?? Infinity)) || gained === 0;
-      const nextHi = repeatsBand ? lowest - 1 : lowest;
-      if (nextHi < plan.minStars) {
-        truncations.push({
-          source: "github",
-          reason: `stars:${plan.minStars} \u4E00\u6863\u5C31\u6709\u8D85\u8FC7 ${windowMax} \u4E2A\u4ED3\u5E93\uFF0C\u540C\u4E00 Star \u503C\u65E0\u6CD5\u7EE7\u7EED\u6536\u7A84`
-        });
-        cursor.done = true;
-        break;
-      }
-      if (cursor.windows >= plan.maxWindows) {
-        truncations.push({ source: "github", reason: `\u7A97\u53E3\u6570\u4E0A\u9650 ${plan.maxWindows}\uFF0C\u505C\u5728 ${cursor.rows} \u884C` });
-        cursor.done = true;
-        break;
-      }
-      if (repeatsBand && gained > 0) {
-        truncations.push({
-          source: "github",
-          reason: `stars:${lowest} \u7684\u540C\u661F\u5757\u8D85\u8FC7\u7A97\u53E3\u5BB9\u91CF\uFF0C\u8FD9\u4E00\u6863\u5C11\u6536\u4E86\u82E5\u5E72\u884C`
-        });
-      }
-      cursor.hi = nextHi;
-      cursor.page = 0;
+      tick("github", page, at);
     }
   }
   const walked = /* @__PURE__ */ new Set();
@@ -8415,11 +8859,13 @@ function rankSkillRows(rows, { query = "", source = "all", category = "all", sor
     if (term && !exactCollection && !(info.text ??= searchText(row, info)).includes(term)) continue;
     categories[info.category] = (categories[info.category] ?? 0) + 1;
     if (category !== "all" && info.category !== category) continue;
-    matches.push({ row, info, exactCollection });
+    const exactFeatured = term && row.collection && (term === info.name || term === info.title);
+    const priority = exactCollection ? 2 : exactFeatured ? 1 : 0;
+    matches.push({ row, info, priority });
   }
   matches.sort((a, b) => {
     if (sort === "name") return titleOrder.compare(a.info.title || a.info.name, b.info.title || b.info.name) || a.row.id.localeCompare(b.row.id);
-    if (sort === "default" && a.exactCollection !== b.exactCollection) return a.exactCollection ? -1 : 1;
+    if (sort === "default" && a.priority !== b.priority) return b.priority - a.priority;
     return compareRows(a.row, b.row, true);
   });
   let ranked = matches;
@@ -10317,7 +10763,7 @@ async function apply(ctx) {
     ));
     const cursors = cursorsForWalk(skillIndexDoc?.cursors, skillIndexDoc?.modes, modes, { restartCompleted: force });
     const slices = resolveSlices(Object.keys(modes).filter((id) => modes[id] === "full"));
-    const limits = limitsForModes(modes);
+    const limits = limitsForModes(modes, skillIndexDoc?.rows.length);
     const stop = { controller: new AbortController(), reason: null };
     skillWalkStop = stop;
     skillWalkEnded = null;
@@ -10366,7 +10812,7 @@ async function apply(ctx) {
           timer.unref?.();
           stop.controller.signal.addEventListener("abort", done, { once: true });
         }),
-        onProgress: ({ requests, rows: rows2, source, cursors: cursors2, items }) => {
+        onProgress: ({ requests, rows: rows2, source, cursors: cursors2, items, truncations }) => {
           skillWalkProgress = { requests, rows: rows2, source, modes };
           const stamp = Date.now();
           if (rows2 === 0 || checkpoint || stamp - lastWrite < 5e3) return;
@@ -10383,6 +10829,7 @@ async function apply(ctx) {
             requests,
             complete: false,
             partial: `\u6B63\u5728\u6536\u5F55\uFF08\u5DF2\u6536 ${merged.length} \u884C\uFF09`,
+            truncations: mergeTruncations(skillIndexDoc?.truncations, truncations, cursors2, []),
             modes,
             minStars: minStarsForWalk({ previous: skillIndexDoc, modes, slices })
           })).then(() => {
@@ -10424,7 +10871,7 @@ async function apply(ctx) {
         reportWriteFailure("\u6700\u7EC8\u7ED3\u679C", error);
         throw error;
       }
-      emit({ kind: "skill-index", action: "finish", rows: rows.length, requests: walk.requests, partial: doc.partial });
+      emit({ kind: "skill-index", action: "finish", rows: rows.length, requests: walk.requests, partial: doc.partial, truncations: doc.truncations });
       return doc;
     })().catch((err) => {
       skillWalkWriteError ??= "Skill \u6536\u5F55\u5931\u8D25\uFF1A" + redactSecrets(err?.message ?? err);
@@ -10483,7 +10930,8 @@ async function apply(ctx) {
         minStars: summary.minStars,
         // Per-source slice vs full, so the chips can say which sources are
         // complete and which are still the top of a listing.
-        modes: summary.modes
+        modes: summary.modes,
+        truncations: summary.truncations
       } : null,
       walk: skillWalkProgress ? { ...skillWalkProgress } : null,
       walkWriteError: skillWalkWriteError

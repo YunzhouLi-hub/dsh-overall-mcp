@@ -3979,7 +3979,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                             ? roots.find(entry => entry.id === installRoot)?.dir : "重启 DSH 后在新会话中加载。"),
                         batchItems.length && onBatch ? createElement("button", { key: "batch", type: "button", style: { ...styles.textBtn, color: T.brand },
                             disabled: Boolean(installing), onClick: () => onBatch(batchItems) }, "批量安装") : null,
-                        createElement("button", { key: "coverage", type: "button", style: { ...styles.textBtn, color: T.brand, marginLeft: "auto" }, "aria-expanded": indexDetailsOpen || Boolean(walk), disabled: Boolean(walk), onClick: toggleIndex }, "来源与索引详情"),
+                        createElement("button", { key: "coverage", type: "button", style: { ...styles.textBtn, color: T.brand, marginLeft: "auto" }, "aria-expanded": indexDetailsOpen || Boolean(walk), disabled: Boolean(walk), onClick: toggleIndex }, index?.truncations?.length ? `来源与索引详情（${index.truncations.length} 项未收全）` : "来源与索引详情"),
                     ]),
 				error ? createElement("div", { key: "e", style: styles.error }, error) : null,
 				createElement("details", { key: "metadata", "data-omkt": "index-details", className: "omkt-index-details", style: styles.sourceBox, open: Boolean(walk) || indexDetailsOpen }, [
@@ -4037,12 +4037,16 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 							title: selected
 								? "已选全量收录，再点一下取消（回到切片）"
 								: modeFull
-									? "本地已是全量；点一下选入下次收录"
+									? "上次选择了全量收录，点击加入本次全量收录"
 									: "点一下选择「全量收录」：把该源收到底，而不是只收切片",
 							onClick: () => onFullSel && onFullSel(row.id),
-						}, label + (selected ? " · 全量" : modeFull ? " · 已全量" : ""));
+						}, label + (selected ? " · 全量" : modeFull ? " · 上次选全量" : ""));
 					})),
 				]),
+                index?.truncations?.length ? createElement("details", { key: "coverage-gaps", style: { fontSize: 13, color: T.text2, overflowWrap: "anywhere" } }, [
+                    createElement("summary", { key: "caption", style: { cursor: "pointer" } }, `上次索引有 ${index.truncations.length} 项未收全，查看原因`),
+                    ...index.truncations.map(({ source, reason }, i) => createElement("div", { key: i }, skillSourceLabel(source) + " · " + reason)),
+                ]) : null,
 				// The local index: what it holds, and the one verb that changes it.
 				// It sits under the counts because it is about coverage rather than
 				// about this page, and it is the only place a walk can be started.
