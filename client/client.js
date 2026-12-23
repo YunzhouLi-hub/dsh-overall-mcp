@@ -321,15 +321,15 @@ window.__ModuleLoader__.load({
             // Center the shared content column inside the host pane. Each tab
             // retains its own scroller inside the available height.
 			page: {
-				display: "flex", flexDirection: "column", gap: 12,
-				fontSize: 15, lineHeight: 1.5, color: T.text,
+				display: "flex", flexDirection: "column", gap: 8,
+				fontSize: 14, lineHeight: 1.5, color: T.text,
 				fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif",
-				background: `var(--dsw-alias-bg-base, ${T.cardBg})`,
+            background: "light-dark(#f8f9fc, var(--dsw-alias-bg-base, #131922))",
 				height: "100%", boxSizing: "border-box", overflow: "hidden",
 				width: "100%", maxWidth: 1120, marginInline: "auto", minWidth: 0,
 				minHeight: 0,
 				containerType: "inline-size",
-				padding: "calc(24px + var(--dsh-frame-top-clearance, 0px)) clamp(14px, 1.6vw, 24px) 24px",
+				padding: "calc(12px + var(--dsh-frame-top-clearance, 0px)) clamp(14px, 1.6vw, 24px) 12px",
 			},
 			// A tab's own body. It used to reuse `page`, which put a second
 			// 1180px box, a second scroller, a second container and a second
@@ -405,7 +405,7 @@ window.__ModuleLoader__.load({
 			},
 			pageHead: {
 				display: "flex", alignItems: "center", justifyContent: "space-between",
-				gap: 24, flexWrap: "nowrap", minWidth: 0,
+				gap: 10, flexWrap: "nowrap", minWidth: 0,
 			},
 			// The ident line: build facts left, the two log controls right. Small
 			// and quiet on purpose — it answers "what am I looking at", not "what
@@ -437,7 +437,7 @@ window.__ModuleLoader__.load({
 			titleRow: { display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", minWidth: 0 },
 			// The "&" between the two spaces, quiet enough to read as a join.
 			amp: { fontWeight: 400, color: T.text3, margin: "0 3px" },
-			pageTitle: { fontSize: 28, fontWeight: 700, color: T.text, lineHeight: 1.2, letterSpacing: "-.035em" },
+			pageTitle: { fontSize: 20, fontWeight: 700, color: T.text, lineHeight: 1.2, letterSpacing: "-.035em" },
 			// v4 states the version as plain muted text beside the title, not as
 			// a chip: it is a fact about the page, not a status to decode.
 			versionChip: { fontSize: 13, color: T.text3, fontWeight: 400, whiteSpace: "nowrap" },
@@ -602,7 +602,7 @@ window.__ModuleLoader__.load({
 				whiteSpace: "nowrap",
 			},
 			smSpotlight: { display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16, marginBottom: 0 },
-			smHero: { display: "flex", flexDirection: "column", gap: 10, padding: "12px 18px", minHeight: 126, borderRadius: 12, border: "1px solid rgba(69,102,233,.12)", background: "linear-gradient(115deg, rgba(69,102,233,.10), rgba(69,102,233,.045))", minWidth: 0 },
+			smHero: { display: "flex", flexDirection: "column", gap: 10, padding: "12px 18px", borderRadius: 12, border: "1px solid rgba(69,102,233,.12)", background: "linear-gradient(115deg, rgba(69,102,233,.10), rgba(69,102,233,.045))", minWidth: 0 },
 			smHeroAlt: { border: "1px solid rgba(69,102,233,.12)", background: "rgba(69,102,233,.055)" },
 			smEyebrow: { display: "inline-flex", alignItems: "center", gap: 6, fontSize: 15, fontWeight: 600, color: T.brand },
 			smHTitle: { fontSize: 20, lineHeight: 1.3, fontWeight: 650, color: T.text, letterSpacing: "-.02em" },
@@ -621,9 +621,9 @@ window.__ModuleLoader__.load({
 				width: 30, height: 30, borderRadius: 9, background: SKILL_SOFT,
 				color: SKILL_INK, fontWeight: 650, fontSize: 12.5,
 			},
-			smNm: { fontSize: 18, fontWeight: 600, lineHeight: 1.3, color: T.text, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+			smNm: { fontSize: 16, fontWeight: 600, lineHeight: 1.3, color: T.text, minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
 			smSrc: { fontSize: 13, color: T.text3, marginTop: 2 },
-			smDesc: { fontSize: 15, lineHeight: 1.45, color: T.text2, height: "2.9em", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
+			smDesc: { fontSize: 14, lineHeight: 1.45, color: T.text2, height: "2.9em", margin: 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden", overflowWrap: "anywhere" },
 			smFoot: { display: "flex", gap: 8, alignItems: "center", marginTop: "auto", flexWrap: "wrap" },
 			smAct: { marginLeft: "auto" },
 			smNote: {
@@ -1022,7 +1022,7 @@ window.__ModuleLoader__.load({
 			cardLeft: { display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 0 },
 			cardCta: { display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end", flexShrink: 0 },
 			cardBody: { display: "flex", flexDirection: "column", gap: 10, flex: 1, minWidth: 0, outline: "none", cursor: "pointer" },
-			cardName: { fontWeight: 650, fontSize: 18, color: T.text, lineHeight: 1.3, textDecoration: "none", display: "block", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" },
+			cardName: { fontWeight: 650, fontSize: 16, color: T.text, lineHeight: 1.3, textDecoration: "none", display: "block", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" },
 			cardAuthor: { display: "flex", gap: 6, alignItems: "center", fontSize: 13, color: T.text3, lineHeight: 1.35, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 			// The author row's own tail: the separator and the version the
 			// source published, both muted so the author name stays the anchor.
@@ -1039,7 +1039,7 @@ window.__ModuleLoader__.load({
 			stat: { display: "inline-flex", gap: 3, alignItems: "center", textDecoration: "none", color: "inherit" },
 			statB: { fontWeight: 600, color: T.text2 },
 			statSep: { color: T.text4 },
-			desc: { fontSize: 15, lineHeight: 1.45, color: T.text2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", height: "2.9em", overflow: "hidden", overflowWrap: "anywhere", margin: 0 },
+			desc: { fontSize: 14, lineHeight: 1.45, color: T.text2, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", height: "2.9em", overflow: "hidden", overflowWrap: "anywhere", margin: 0 },
 			tags: { display: "flex", gap: 6, flexWrap: "wrap" },
 			// v4's tag is an outline pill, not a filled one: the card already
 			// carries one filled element (its install button) and nothing else
@@ -1136,8 +1136,8 @@ window.__ModuleLoader__.load({
 			// background and padding, so the whole panel reads as one surface.
 			detailHead: { display: "grid", gap: 10 },
 			detailIdentity: { display: "flex", gap: 12, alignItems: "flex-start", minWidth: 0 },
-			detailTitle: { fontWeight: 700, fontSize: 17, lineHeight: 1.3, minWidth: 0 },
-			detailSub: { fontSize: 12, color: T.text3, marginTop: 2 },
+			detailTitle: { fontWeight: 700, fontSize: 21, lineHeight: 1.3, minWidth: 0 },
+			detailSub: { fontSize: 13, color: T.text3, marginTop: 2 },
 			detailTitleRow: { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", minWidth: 0 },
 			detailDesc: {
 				fontSize: 13.5, lineHeight: 1.65, margin: 0, whiteSpace: "pre-wrap", color: T.text2,
@@ -1145,7 +1145,7 @@ window.__ModuleLoader__.load({
 				// and one long URL must not widen it.
 				overflowWrap: "normal",
 			},
-			detailBody: { display: "grid", gap: 14 },
+			detailBody: { display: "grid", gap: 16 },
 			// Facts sit directly on the sheet as label/value rows — no tinted
 			// box, because the GitHub box below is the one block that earns a
 			// background.
@@ -1306,6 +1306,11 @@ window.__ModuleLoader__.load({
 
         function UiIcon({ name, size = 18 }) {
             const paths = {
+            grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+            list: "M4 6h1M4 12h1M4 18h1M9 6h11M9 12h11M9 18h11",
+            plug: "M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0z M12 17v4",
+            left: "m15 6-6 6 6 6", right: "m9 6 6 6-6 6",
+            sparkle: "M11 3l2.4 6.6L20 12l-6.6 2.4L11 21l-2.4-6.6L2 12l6.6-2.4zM19 2v5m-2.5-2.5h5",
                 search: "m21 21-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
                 refresh: "M20 8a8 8 0 1 0 0 8 M20 3v5h-5",
                 layers: "m12 3 10 5-10 5L2 8l10-5 M2 12l10 5 10-5 M2 16l10 5 10-5",
@@ -1397,28 +1402,93 @@ window.__ModuleLoader__.load({
             return createElement(Avatar, { item, src: item.icon, size, fallback });
         }
 
-        function MarketToolbar({ query, onQuery, onSearch, busy, skill = false, source, onSource, sources, category, onCategory, categories, sort, onSort, sorts, onRefresh, favOnly, onFavorite }) {
+        function useMarketControls(resetPage) {
+            const [state, setState] = useState({ layout:"grid", status:"all", offset:0, history:[] });
+            return {
+                ...state,
+                change(patch) {
+                    setState(old => ({ ...old, ...patch, offset: patch.offset ?? 0 }));
+                    if (resetPage && patch.status) resetPage(0);
+                },
+                remember(query) {
+                    const term = query.trim();
+                    if (!term || term.length > 64 || term.includes("://")) return;
+                    setState(old => ({...old, history:[term, ...old.history.filter(s=>s!==term)].slice(0,5)}));
+                },
+            };
+        }
+        function includesState(status, installed, update) {
+            if (status === "update") return Boolean(update);
+            return status === "all" || (status === "installed") === Boolean(installed);
+        }
+        function highlighted(text, query) {
+            if (typeof query !== "string" || typeof text !== "string") return text;
+            const term = query.trim();
+            if (!term || !text) return text;
+            const start = text.toLowerCase().indexOf(term.toLowerCase());
+            if (start < 0) return text;
+            return createElement("span", null, text.slice(0,start),createElement("mark", null, text.slice(start,start+term.length)),text.slice(start+term.length));
+        }
+        function splitRecommendations(rows, show, controls) {
+            if (!show || !rows.length || controls.layout === "list" || controls.status !== "all") return { picks:[], others:rows };
+            const count = Math.min(2,rows.length);
+            const start = controls.offset % rows.length;
+            const picks = Array.from({length:count},(_,i)=>rows[(start+i)%rows.length]);
+            return { picks, others:rows.filter(item=>!picks.includes(item)) };
+        }
+        function Recommendations({ children, controls, total }) {
+            return createElement("div", { className:"omkt-recommendations" }, children, total>2 && [-1,1].map(dir =>
+                createElement("button", {key:dir,type:"button",className:"omkt-cycle","aria-label":dir>0?"下一组推荐":"上一组推荐",
+                    onClick:()=>controls.change({offset:(controls.offset+total+dir*2)%total})},createElement(UiIcon,{name:dir>0?"right":"left",size:16}))));
+        }
+
+        function MarketToolbar({ query, onQuery, onSearch, busy, skill = false, source, onSource, sources, category, onCategory, categories, sort, onSort, sorts, onRefresh, favOnly, onFavorite, controls, counts, suggestions = [] }) {
             const allCategory = categories[0]?.[0] ?? "";
             const preferred = skill ? ["开发编程", "内容创作", "设计与媒体", "办公与文档", "知识与笔记"] : ["搜索与知识", "开发工具", "办公协作", "数据与存储", "多媒体创作"];
             const quick = categories.slice(1).slice().sort((a, b) => {
                 const left = preferred.indexOf(a[1]), right = preferred.indexOf(b[1]);
                 return (left < 0 ? 99 : left) - (right < 0 ? 99 : right);
             }).slice(0, 5);
+            const input = useRef(null);
+            useEffect(() => {
+                if (typeof document === "undefined" || !input.current) return;
+                const focus = event => {
+                    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.target.matches("input,textarea,select,[contenteditable=true]")) return;
+                    if (input.current.closest(".omkt-page")?.querySelector('[role="dialog"]')) return;
+                    event.preventDefault();
+                    input.current.focus();
+                };
+                document.addEventListener("keydown", focus);
+                return () => document.removeEventListener("keydown", focus);
+            }, []);
+            const count = value => counts?.has(value) ? createElement("small", { "aria-hidden":true, title:skill ? "当前来源和关键词下收录的技能数" : "符合筛选条件的连接器数" }, compactCount(counts.get(value))) : null;
+            const listId = skill ? "omkt-skill-searches" : "omkt-mcp-searches";
             return createElement("div", { style: { display: "grid", gap: 12 } }, [
-                createElement("form", { key: "search", className: "omkt-market-search", style: { gridTemplateColumns: onFavorite ? "minmax(0,1fr) 188px 188px 56px 56px" : "minmax(0,1fr) 188px 188px 56px" }, onSubmit: event => { event.preventDefault(); onSearch(); } }, [
+                createElement("form", { key: "search", className: "omkt-market-search", style: { gridTemplateColumns: onFavorite ? "minmax(0,1fr) 188px 188px 56px 56px" : "minmax(0,1fr) 188px 188px 56px" }, onSubmit: event => { event.preventDefault(); controls.remember(query); onSearch(); } }, [
                     createElement("div", { key: "searchbox", className: "omkt-search", style: styles.searchWrap }, [
                         createElement("button", { key: "submit", type: "submit", style: { ...styles.textBtn, padding: 0, color: T.text3 }, disabled: busy, "aria-label": "搜索" }, createElement(UiIcon, { name: "search", size: 18 })),
-                        createElement("input", { key: "input", type: "search", className: "omkt-input", style: styles.searchInput, value: query, placeholder: skill ? "搜索 Skill 名称、用途或作者…" : "搜索名称、用途或开发者…", "aria-label": "搜索市场", onChange: event => onQuery(event.target.value) }),
+                        createElement("input", { key: "input", type: "search", ref: input, list: listId, autoComplete: "off", className: "omkt-input", style: styles.searchInput, value: query, placeholder: skill ? "搜索 Skill 名称、用途或作者…" : "搜索名称、用途或开发者…", "aria-label": "搜索市场", onChange: event => onQuery(event.target.value) }),
+                    createElement("datalist", { key: "history", id: listId }, [...new Set([...controls.history, ...suggestions])].slice(0, 8).map(term => createElement("option", { key: term, value: term }))),
+                    !query && createElement("kbd", {key:"shortcut"}, "/"),
                     ]),
-                    createElement("select", { key: "category", className: "omkt-select", style: { ...styles.select, height: 42, width: "100%" }, value: category, "aria-label": "按分类筛选市场", onChange: event => onCategory(event.target.value) }, categories.map(([value, label]) => createElement("option", { key: value, value }, label))),
+
                     createElement("select", { key: "source", className: "omkt-select", style: { ...styles.select, height: 42, width: "100%" }, value: source, "aria-label": "按来源筛选市场", onChange: event => onSource(event.target.value) }, sources.map(([value, label]) => createElement("option", { key: value, value }, label))),
-                    onFavorite ? createElement("button", { key: "favorite", type: "button", style: { ...styles.button, height: 42, padding: "0 12px", color: favOnly ? T.brand : T.text2, background: favOnly ? MCP_SOFT : T.cardBg }, "aria-label": "仅看收藏", "aria-pressed": Boolean(favOnly), title: "仅看收藏", onClick: onFavorite }, createElement(UiIcon, { name: "filter" })) : null,
+                createElement("select", {key:"install-state", className:"omkt-select", value: controls.status, style: styles.select,
+                    "aria-label": skill ? "本页安装状态" : "安装状态", onChange: e => controls.change({status:e.target.value})},
+                    [["all","全部状态"],["installed","已安装"],["new","未安装"],["update","可更新"]].map(([id,label]) =>
+                        createElement("option",{key:id,value:id},(skill ? "本页 · " : "") + label))),
+                    onFavorite ? createElement("button", { key: "favorite", type: "button", style: { ...styles.button, height: 42, padding: "0 12px", color: favOnly ? T.brand : T.text2, background: favOnly ? MCP_SOFT : T.cardBg }, "aria-label": "仅看收藏", "aria-pressed": Boolean(favOnly), title: "仅看收藏", onClick: onFavorite }, createElement(UiIcon, { name: "heart", size:16 }), "收藏") : null,
                     createElement("button", { key: "refresh", type: "button", style: { ...styles.button, height: 42, padding: "0 12px" }, "aria-label": "刷新市场", title: "刷新市场", disabled: busy, onClick: onRefresh }, createElement(UiIcon, { name: "refresh" })),
-                ]),
+                createElement("div", {key:"layout", className:"omkt-layout"}, ["grid","list"].map((mode,i)=>createElement("button", {
+                    key:"layout-"+mode, type:"button", "aria-pressed":controls.layout===mode, "aria-label":i?"列表布局":"卡片布局",
+                    onClick:()=>controls.change({layout:mode})},createElement(UiIcon,{name:mode,size:17})))),
+
                 createElement("div", { key: "quick", className: "omkt-market-categories" }, [
-                    createElement("button", { key: "all", type: "button", style: { ...styles.textBtn, fontSize: 15, fontWeight: 600, borderRadius: 18, padding: "5px 16px", ...(category === allCategory ? { background: MCP_SOFT, color: T.brand } : {}) }, "aria-pressed": category === allCategory, onClick: () => onCategory(allCategory) }, "全部"),
-                    ...quick.map(([value, label]) => createElement("button", { key: value, type: "button", style: { ...styles.textBtn, fontSize: 15, padding: "5px 10px", ...(category === value ? { background: MCP_SOFT, color: T.brand, borderRadius: 18 } : {}) }, title: label, "aria-pressed": category === value, onClick: () => onCategory(value) }, label)),
+                    createElement("button", { key: "all", type:"button", "aria-label":"全部", style: { ...styles.textBtn, fontSize: 15, fontWeight: 600, borderRadius: 18, padding: "5px 16px", ...(category === allCategory ? { background: MCP_SOFT, color: T.brand } : {}) }, "aria-pressed": category === allCategory, onClick: () => onCategory(allCategory) }, "全部", count(allCategory)),
+                    ...quick.map(([value, label]) => createElement("button", { key: value, type: "button", style: { ...styles.textBtn, fontSize: 15, padding: "5px 10px", ...(category === value ? { background: MCP_SOFT, color: T.brand, borderRadius: 18 } : {}) }, title: label, "aria-label":label, "aria-pressed": category === value, onClick: () => onCategory(value) }, label, count(value))),
+                    createElement("select", { key: "category", className: "omkt-select", style: { ...styles.select, height: 32, maxWidth: 120, fontSize: 13 }, value: category, "aria-label": "按分类筛选市场", onChange: event => onCategory(event.target.value) }, categories.map(([value, label]) => createElement("option", { key: value, value }, label))),
                     onSort ? createElement("select", { key: "sort", className: `omkt-select${sort !== "default" ? " omkt-select-on" : ""}`, style: { ...styles.select, marginLeft: "auto", background: sort !== "default" ? MCP_SOFT : "transparent", border: 0, height: 34, padding: "0 4px", color: sort !== "default" ? T.brand : T.text2, maxWidth: 180 }, value: sort, "aria-label": "市场排序", onChange: event => onSort(event.target.value) }, sorts.map(([value, label]) => createElement("option", { key: value, value }, label))) : null,
+                ]),
                 ]),
             ]);
         }
@@ -1426,7 +1496,7 @@ window.__ModuleLoader__.load({
         function PageFooter({ page, pageCount, pageSize, onPage, onPageSize, note }) {
             const pages = [...new Set([0, page - 1, page, page + 1, pageCount - 1])].filter(value => value >= 0 && value < pageCount).sort((a, b) => a - b);
             return createElement("div", { key: "pager", style: styles.pager }, [
-                onPageSize ? createElement("select", { key: "size", className: "omkt-select", style: { ...styles.select, height: 36 }, value: pageSize, "aria-label": "每页条数", onChange: event => onPageSize(Number(event.target.value)) }, [20, 50, 100].map(value => createElement("option", { key: value, value }, `每页 ${value} 条`))) : null,
+                onPageSize ? createElement("select", { key: "size", className: "omkt-select", style: { ...styles.select, height: 36 }, value: pageSize, "aria-label": "每页条数", onChange: event => onPageSize(Number(event.target.value)) }, [8, 12, 20, 50, 100].map(value => createElement("option", { key: value, value }, `每页 ${value} 条`))) : null,
                 note ? createElement("span", { key: "note", style: { fontSize: onPageSize ? 13 : 14, color: T.text3, marginLeft: onPageSize ? 20 : 0 } }, note) : null,
                 createElement("span", { key: "spacer", style: styles.spacer }),
                 createElement("button", { key: "previous", type: "button", style: { ...styles.button, minHeight: 36, fontSize: 13 }, disabled: page <= 0, onClick: () => onPage(page - 1) }, "‹ 上一页"),
@@ -1436,8 +1506,8 @@ window.__ModuleLoader__.load({
             ]);
         }
 
-        function PageHeading({ title, hint, actions }) {
-            return createElement("div", { style: styles.sectionHead }, [
+        function PageHeading({ title, hint, actions, compact = false }) {
+            return createElement("div", { className: compact ? "omkt-summary" : undefined, style: styles.sectionHead }, [
                 createElement("div", { key: "heading-text", style: { display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap", minWidth: 0 } }, [
                     createElement("h2", { key: "title", className: "omkt-section-title", style: styles.sectionTitle }, title),
                     hint ? createElement("p", { key: "hint", style: styles.sectionHint }, hint) : null,
@@ -1564,13 +1634,13 @@ window.__ModuleLoader__.load({
                     createElement("div", { key: "identity", style: { display: "flex", alignItems: "center", gap: 12, minWidth: 0 } }, [
                         createElement(ProductIcon, { key: "icon", item: server, size: 34 }),
                         createElement("div", { key: "text", style: { minWidth: 0 } }, [
-                            createElement("div", { key: "name", className: "omkt-sname", style: { fontSize: 17, lineHeight: 1.15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, server.name),
+                            createElement("div", { key: "name", className: "omkt-sname", style: { fontSize: 15, lineHeight: 1.15, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, server.name),
                             about ? createElement("div", { key: "about", className: "omkt-sabout", style: { ...styles.about, fontSize: 14, lineHeight: 1.2, color: T.text3, display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, title: [server.aboutLabel, about.original].filter(Boolean).join("\n\n") || undefined }, about.text) : null,
                             createElement("div", { key: "mobile-meta", className: "omkt-reg-mobile", style: { fontSize: 12, color: T.text3 } }, `${source} · ${status}`),
                         ]),
                     ]),
                     createElement("span", { key: "source", className: "omkt-reg-source", style: { fontSize: 15, color: T.text2 } }, source),
-                    createElement("div", { key: "status", className: "omkt-reg-status", style: { display: "flex", gap: 7, alignItems: "center", fontSize: 15, color: failed || unhealthy ? T.red : T.text2 }, title: status }, [
+                    createElement("div", { key: "status", "data-state":state, className: "omkt-reg-status", style: { display: "flex", gap: 7, alignItems: "center", fontSize: 13, color: failed || unhealthy ? T.red : T.text2 }, title: status }, [
                         createElement("span", { key: "dot", style: styles.dot(state) }),
                         createElement("span", { key: "label" }, failed ? "连接异常" : unhealthy ? "检查未通过" : starting ? "正在连接" : provided ? "外部提供" : status),
                     ]),
@@ -2142,7 +2212,7 @@ window.__ModuleLoader__.load({
                 "@container(max-width:950px){.omkt-reg-filters>select{flex-basis:140px}.omkt-call-kind{width:auto}.omkt-skill-alphabet{display:none}.omkt-skill-letter-select{display:block}}",
                 "@container(max-width:540px){.omkt-reg-filters>select{flex:1 1 120px}.omkt-call-facts{grid-template-columns:minmax(0,1fr)}}",
                 ".omkt-market-categories{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:36px;margin-bottom:8px}",
-                ".omkt-featured{height:128px;flex-shrink:0}",
+                ".omkt-featured{flex-shrink:0}",
                 ".omkt-index-toggle{font-size:13px;color:"+T.brand+";cursor:pointer}",
                 ".omkt-index-details:not([open]){display:none}",
                 ".omkt-skill-browser{container-type:size}",
@@ -2317,7 +2387,7 @@ window.__ModuleLoader__.load({
 				// at its item's min-content, which is how a single long URL used
 				// to widen the whole wall.
 				".omkt-grid{grid-template-columns:repeat(2,minmax(0,1fr))}",
-				"@container (width < 720px){.omkt-grid{grid-template-columns:minmax(0,1fr)!important}}",
+				"@container (width < 620px){.omkt-grid{grid-template-columns:minmax(0,1fr)!important}}",
 				"@container (width >= 920px){.omkt-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}}",
 				".omkt-icon:hover{background:rgba(128,128,128,.14)}",
 				// The GitHub mark beside a card title: inked on hover only, so a
@@ -2357,6 +2427,108 @@ window.__ModuleLoader__.load({
 				// the warm ring, and nothing moves.
 				"@media (prefers-reduced-motion:reduce){"
 					+ ".omkt-star,.omkt-star svg,.omkt-star::after{transition:none;animation:none}}",
+				".omkt-page{--ui-paper:light-dark(#fff,#1b2331);--ui-soft:light-dark(#eff2f7,#263044);--ui-accent:light-dark(#405ff0,#9ab1ff);--ui-tint:light-dark(#eaf0ff,#2b3d63);--ui-line:light-dark(#dee4ed,#38445a);--ui-ink:light-dark(#172137,#edf1fb);--ui-sub:light-dark(#58667c,#bfcbde);--ui-gap:clamp(14px,1.6vw,24px);font-variant-numeric:tabular-nums}",
+				".omkt-page button,.omkt-page select{font-family:inherit}",
+				".omkt-header,.omkt-navigation{background:var(--ui-paper);margin-inline:calc(-1 * var(--ui-gap));padding-inline:var(--ui-gap)}",
+				".omkt-header{margin-top:-12px;margin-bottom:-8px!important;padding-top:12px;position:relative}",
+				".omkt-pagehead{flex-wrap:wrap!important;padding-bottom:5px}",
+				".omkt-pagehead>div:last-child{margin-left:auto;gap:10px!important}",
+				".omkt-pagehead button.omkt-btn{border:0!important;font-size:13px!important}",
+				".omkt-navigation{padding-block:6px;gap:18px;min-height:50px}",
+				".omkt-navigation .omkt-spaceswitch,.omkt-layout{display:flex;align-items:center;flex-shrink:0;gap:3px!important;padding:4px!important;border-radius:10px;background:var(--ui-soft)}",
+				".omkt-spaceswitch>span{display:none}",
+				".omkt-navigation .omkt-spacep,.omkt-layout button{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:transparent!important;border:0;border-radius:7px!important;padding:0 12px!important;height:32px;font-size:14px!important;font-weight:600!important;color:var(--ui-sub)!important;cursor:pointer}",
+				".omkt-navigation .omkt-spacep[aria-selected=true],.omkt-layout button[aria-pressed=true]{background:var(--ui-paper)!important;color:var(--ui-accent)!important;box-shadow:0 1px 4px #15214218}",
+				".omkt-navigation>.omkt-tabbar{gap:20px!important}",
+				".omkt-navigation .omkt-tab{font-size:15px!important;font-weight:550!important;margin-bottom:0!important;padding:8px 4px 13px!important}",
+				".omkt-navigation .omkt-resource-update{order:4;border:1px solid var(--ui-line)!important;background:var(--ui-paper)!important;border-radius:9px!important;padding:0 12px!important;font-size:13px!important}",
+				".omkt-navigation>button{font-size:13px!important}",
+				".omkt-market-search{display:flex;gap:10px;min-width:0}",
+				".omkt-market-search>.omkt-search{flex:1 1 200px;min-width:0!important;background:var(--ui-paper)!important}",
+				".omkt-market-search .omkt-select{width:132px!important;height:42px!important;min-width:0!important;max-width:30%;font-size:13px!important;background:var(--ui-paper)!important}",
+				".omkt-market-search>button{background:var(--ui-paper)!important;font-size:13px!important;flex-shrink:0}",
+				".omkt-market-search kbd{font-size:13px;color:var(--ui-sub);border:1px solid var(--ui-line);padding:0 6px;border-radius:4px;background:var(--ui-soft)}",
+				".omkt-layout button{padding:0 9px!important}",
+				".omkt-market-categories{gap:5px;flex-wrap:nowrap;overflow:auto;scrollbar-width:thin;margin:0}",
+				".omkt-market-categories button{display:inline-flex;align-items:center;font-size:14px!important;white-space:nowrap;gap:5px;min-height:32px}",
+				".omkt-market-categories small{font-size:12px;opacity:.85}",
+				".omkt-market-categories button[aria-pressed=true]{background:var(--ui-tint)!important;color:var(--ui-accent)!important}",
+				".omkt-market-categories select{flex-shrink:0;font-size:13px!important}",
+				".omkt-page mark{color:var(--ui-accent);background:var(--ui-tint)}",
+				".omkt-grid .omkt-card,.omkt-grid .omkt-skillcard{padding:17px 18px!important;gap:11px!important;min-height:174px!important;box-sizing:border-box;cursor:pointer;border-radius:15px!important;background:var(--ui-paper)!important;transition:border-color .15s,box-shadow .15s;min-width:0}",
+				".omkt-grid .omkt-card:hover,.omkt-grid .omkt-skillcard:hover{border-color:#95adfa!important;box-shadow:0 4px 14px #172d6010!important}",
+				".omkt-grid .omkt-icon-on svg{fill:currentColor}",
+				".omkt-grid .omkt-skillcard>div:first-child{align-items:center!important}",
+				".omkt-grid .omkt-foot-source{max-width:25%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}",
+				".omkt-grid .omkt-primary,.omkt-pick-actions .omkt-primary,.omkt-manage{color:var(--ui-accent)!important;background:var(--ui-tint)!important;border:0!important;min-height:31px!important;line-height:1.25!important;padding:5px 11px!important;font-size:13px!important;border-radius:8px!important;cursor:pointer;font-weight:550;white-space:nowrap}",
+				".omkt-grid .omkt-primary:not(:disabled):hover,.omkt-pick-actions .omkt-primary:not(:disabled):hover,.omkt-manage{background:#4363ef!important;color:white!important}",
+				".omkt-manage[data-warning=true]{color:light-dark(#a14813,#ffc79c)!important;background:light-dark(#fff1e4,#4b3329)!important}",
+				".omkt-grid .omkt-card>div:last-child,.omkt-grid .omkt-skillcard>div:last-child{flex-wrap:wrap}",
+				".omkt-recommendations{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0 0 16px}",
+				".omkt-recommendations>:only-child{grid-column:1/-1}",
+				".omkt-recommendations :is(.omkt-featured,.omkt-skillhero){--pick:light-dark(#375bdb,#abc1ff);background:linear-gradient(105deg,light-dark(#edf3ff,#1e2d4f),light-dark(#dce7ff,#2a4071))!important;border:1px solid light-dark(#cddafa,#344771)!important;border-radius:16px!important;position:relative;overflow:hidden;cursor:pointer;min-width:0;padding:16px 22px!important;min-height:156px;gap:6px!important;isolation:isolate}",
+				".omkt-recommendations [data-warm=true]{--pick:light-dark(#bc4f1e,#ffb184);background:linear-gradient(105deg,light-dark(#fff3e9,#3e2b29),light-dark(#ffe4d2,#663e30))!important;border-color:light-dark(#ffd7bd,#744939)!important}",
+				".omkt-art{position:absolute;right:0;top:0;height:100%;width:48%;pointer-events:none;z-index:-1;display:grid;place-items:center}",
+				".omkt-art img{position:absolute;width:100%;height:100%;object-fit:contain;mask-image:linear-gradient(90deg,transparent,#000 20%)}",
+				".omkt-art>div{position:absolute;top:40%;left:52%;transform:translate(-50%,-50%) matrix(.95,.42,-.83,.56,0,0)}",
+				"[data-warm=true] .omkt-art>div{top:48%;left:53%;transform:translate(-50%,-50%) rotate(11deg)}",
+				".omkt-kicker,.omkt-pick-actions{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--pick)}",
+				".omkt-pick{width:57%;display:flex;flex-direction:column;gap:5px;min-width:0;flex:1;align-items:stretch}",
+				".omkt-pick [data-omkt=card-title],.omkt-pick>a{font-size:22px!important;color:var(--ui-ink)!important;font-weight:700!important;letter-spacing:-.5px}",
+				".omkt-pick-actions{margin-top:auto;gap:14px}",
+				".omkt-pick-actions>button:first-child{color:var(--pick);font:inherit;cursor:pointer;border:0;background:transparent;padding:5px 0;white-space:nowrap}",
+				".omkt-pick-actions>button:first-child:hover{text-decoration:underline}",
+				".omkt-pick-actions .omkt-primary{background:var(--ui-paper)!important;color:var(--pick)!important}",
+				".omkt-pick>span{font-size:12px!important;min-width:0}",
+				".omkt-cycle{position:absolute;top:50%;left:3px;transform:translateY(-50%);background:var(--ui-paper);color:var(--ui-sub);border:1px solid var(--ui-line);width:22px;height:26px;display:grid;place-content:center;cursor:pointer;border-radius:8px;box-shadow:0 2px 5px #24314d10}",
+				".omkt-cycle:last-child{left:auto;right:3px}.omkt-cycle:hover{color:var(--ui-accent)}",
+				".omkt-recommendations:has(.omkt-cycle) :is(.omkt-featured,.omkt-skillhero):first-child{padding-left:32px!important}",
+				".omkt-facets{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:3px 0}",
+				".omkt-facets button{font-size:13px;border:1px solid var(--ui-line);border-radius:8px;color:var(--ui-sub);background:var(--ui-paper);padding:6px 11px;cursor:pointer;white-space:nowrap}",
+				".omkt-facets button[aria-pressed=true],.omkt-facets button:hover{background:var(--ui-tint);color:var(--ui-accent);border-color:var(--ui-accent)}",
+				".omkt-reg-status{width:fit-content;max-width:100%;padding:3px 7px;border-radius:12px;font-size:12px!important;background:var(--ui-soft);white-space:nowrap}",
+				".omkt-reg-status[data-state=on]{background:light-dark(#e6f8f0,#143932);color:light-dark(#087450,#76dfb4)!important}",
+				".omkt-reg-status:is([data-state=error],[data-state=unhealthy]){background:light-dark(#fff1df,#532d23);color:light-dark(#ac4f16,#ffb483)!important}",
+				".omkt-reg-table .omkt-sabout,.omkt-reg-table .omkt-reg-source{font-size:13px!important}",
+				".omkt-skill-tools{background:light-dark(#f8f9fc,var(--dsw-alias-bg-base,#131922))}",
+				".omkt-market-search{flex-wrap:wrap}.omkt-market-search .omkt-market-categories{flex:1 0 100%;max-width:100%;box-sizing:border-box}.omkt-market-search .omkt-market-categories .omkt-select{height:32px!important;max-width:145px;width:auto!important}",
+				".omkt-scrim{place-items:stretch end!important;padding:0!important;background:rgba(16,24,40,.37)!important;z-index:100!important}",
+				".omkt-scrim [data-sheet]{box-sizing:border-box;width:min(600px,100%)!important;max-width:100%;min-width:0;display:flex!important;flex-direction:column;border-radius:0!important;gap:15px!important;overflow:auto!important;overflow-wrap:anywhere}",
+				".omkt-scrim [data-sheet]>*{min-width:0;flex-shrink:0}",
+				".omkt-detail-tabs{display:flex;gap:22px;overflow-x:auto;border-bottom:1px solid var(--ui-line)}",
+				".omkt-detail-tabs button{white-space:nowrap;background:none;color:var(--ui-sub);border:0;border-bottom:2px solid transparent;padding:10px 0;cursor:pointer;font-size:14px;font-weight:550}",
+				".omkt-detail-tabs button[aria-pressed=true]{color:var(--ui-accent);border-color:currentColor}",
+				".omkt-sheet-body{display:block!important;flex:1 1 auto!important;min-height:135px;overflow:auto;padding-inline:2px}",
+				".omkt-sheet-section:not([hidden]){display:grid;gap:15px;line-height:1.65;font-size:14px;grid-template-columns:minmax(0,1fr)}",
+				".omkt-sheet-section p,.omkt-sheet-section h3{margin:0}.omkt-sheet-section a{justify-self:start}",
+				".omkt-sheet-section>div>div{min-width:0}.omkt-sheet-actions{justify-content:flex-end;position:sticky;bottom:0;background:var(--ui-paper)}",
+				".omkt-detail-tabs button:focus-visible,.omkt-market-categories button:focus-visible{outline-offset:-2px!important}",
+				"@container(min-width:720px){.omkt-page .omkt-grid[data-layout=list]{grid-template-columns:1fr!important;gap:8px!important}.omkt-grid[data-layout=list] :is(.omkt-card,.omkt-skillcard){display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(218px,1.1fr);align-items:center;min-height:84px!important;padding:12px 16px!important}.omkt-grid[data-layout=list] :is(.omkt-card,.omkt-skillcard)>:last-child{margin-top:0!important}.omkt-grid[data-layout=list] .omkt-foot-source{display:none}}",
+				"@container(max-width:940px){.omkt-navigation{gap:8px}.omkt-navigation>.omkt-tabbar{gap:9px!important}.omkt-navigation .omkt-spacep{padding-inline:7px!important}.omkt-market-search>.omkt-select{width:116px!important}.omkt-market-search>.omkt-search{flex-basis:155px}.omkt-market-categories button{font-size:13px!important;padding-inline:7px!important}.omkt-market-categories{gap:2px}.omkt-art>div{scale:.75;transform-origin:0 0}.omkt-pick{width:62%}.omkt-pick-actions{gap:8px}.omkt-pick [data-omkt=card-title],.omkt-pick>a{font-size:18px!important}}",
+				"@container(max-width:800px){.omkt-navigation{display:flex;flex-wrap:wrap;gap:4px 10px}.omkt-navigation>.omkt-tabbar{order:5;width:100%;flex-basis:100%;gap:20px!important}.omkt-navigation>.omkt-spaceswitch{margin-right:auto}.omkt-navigation .omkt-tab{padding:5px 4px 10px!important}.omkt-pagehead{flex-wrap:wrap!important}.omkt-market-search>.omkt-search{flex:1 0 100%;box-sizing:border-box}.omkt-market-search{gap:7px}.omkt-market-search>.omkt-select{flex:1}.omkt-navigation>button{font-size:12px!important}.omkt-recommendations{gap:10px}}",
+				"@container(max-width:719px){.omkt-grid[data-layout=list] :is(.omkt-card,.omkt-skillcard){min-height:0!important;padding:10px!important;gap:6px!important}.omkt-grid[data-layout=list] :is(.omkt-card,.omkt-skillcard)>:nth-child(2){display:none}.omkt-skill-tools{position:static!important}.omkt-skill-tools,.omkt-market-search{max-width:100%}.omkt-tabbody[data-omkt=market]>[data-omkt=scroller]{flex:none!important;overflow:visible!important}.omkt-market-search .omkt-market-categories .omkt-select{max-width:138px}.omkt-facets{flex-wrap:nowrap;overflow:auto}.omkt-grid .omkt-foot-source{max-width:22%}}",
+				"@container(max-width:520px){.omkt-navigation .omkt-spacep svg,.omkt-navigation>button svg{display:none}.omkt-navigation .omkt-spacep{font-size:12px!important;padding:0 5px!important}.omkt-market-search>.omkt-select{max-width:100%;flex:1 0 43%;height:35px!important}.omkt-layout{margin-left:auto}.omkt-pagehead>div:first-child strong{font-size:17px!important}.omkt-pagehead>div:last-child{gap:4px!important}.omkt-pick-actions{flex-wrap:wrap}.omkt-detail-tabs{gap:15px}.omkt-grid .omkt-foot-source{display:none}.omkt-pagehead{gap:4px!important}.omkt-tabbody:has(.omkt-skill-browser)>.omkt-skill-browser{min-height:360px!important}}",
+				"",
+				".omkt-page .omkt-collection{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;min-width:0}",
+				".omkt-collection a{overflow:hidden;text-overflow:ellipsis;color:var(--ui-accent)}",
+				".omkt-sheet-section .omkt-facts{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:0 22px!important;font-size:14px!important}",
+				".omkt-facts>div,.omkt-sheet-section>div:has(>span:first-child+span:last-child){padding:13px 0;justify-content:space-between;border-bottom:1px solid var(--ui-line)}",
+				".omkt-facts>div>span:last-child,.omkt-sheet-section>div>span:last-child{text-align:right;overflow-wrap:anywhere}",
+				".omkt-sheet-section [style*=\"display: grid\"]{min-width:0}",
+				".omkt-sheet-section code{white-space:pre-wrap;overflow-wrap:anywhere}",
+				"",
+				".omkt-summary{min-height:22px!important;margin:0!important;gap:4px 10px!important}",
+				".omkt-summary h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}",
+				".omkt-summary p,.omkt-summary button{font-size:13px!important}",
+				".omkt-summary button{padding-block:2px!important}",
+				".omkt-summary>div:last-child{margin-left:auto}",
+				".omkt-page .omkt-tabbody{overflow-y:auto!important}",
+				".omkt-tabbody>[data-omkt=scroller]{min-height:min(210px,40vh)!important}",
+				".omkt-callsummary button{background:transparent;cursor:pointer;color:inherit;border:none;font:inherit;text-align:left}",
+				".omkt-callsummary button:hover,.omkt-callsummary button[aria-pressed=true]{background:var(--ui-tint);color:var(--ui-accent)}",
+				".omkt-callsummary button:focus-visible{outline-offset:-3px}",
+				"@container(max-width:820px){.omkt-page .omkt-callstat{flex:1 1 50%!important;box-sizing:border-box;min-width:0!important;padding:9px 14px!important}.omkt-callstat strong{font-size:22px!important}.omkt-page .omkt-callsummary{flex-shrink:0}.omkt-recommendations :is(.omkt-featured,.omkt-skillhero){padding:12px 14px!important;min-height:136px}.omkt-pick-actions{flex-wrap:wrap;gap:5px}.omkt-art{width:42%}.omkt-art>div{scale:.6}.omkt-grid .omkt-card,.omkt-grid .omkt-skillcard{padding:14px!important;gap:9px!important;min-height:156px!important}}",
+				"@container(max-width:619px){.omkt-recommendations{grid-template-columns:1fr;gap:8px;margin-bottom:10px}.omkt-cycle{top:25%}.omkt-recommendations :is(.omkt-featured,.omkt-skillhero){min-height:116px;padding-block:8px!important}.omkt-pick{gap:2px}.omkt-pick-actions>button:first-child{font-size:12px}.omkt-market-search>button{height:35px!important}.omkt-layout button{height:27px}.omkt-tabbody[data-omkt=market]{gap:8px!important}.omkt-summary>div:last-child{gap:5px!important}}",
 			].join("\n");
 			document.head.appendChild(el);
 		}
@@ -2530,13 +2702,53 @@ function itemKeyOf(item) {
 	return `${item?.source ?? ""}:${item?.id ?? item?.title ?? ""}`;
 }
 
-function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall, onOpen, onToggleFavorite, featured }) {
+        const recommendationArt = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 176"><defs>
+<filter id="shadow" x="-80%" y="-80%" width="280%" height="280%"><feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#243074" flood-opacity=".2"/></filter>
+<linearGradient id="w" x2="50%" y2="100%"><stop stop-color="#fff"/><stop offset="1" stop-color="#f1f5ff"/></linearGradient>
+<linearGradient id="u" x2="80%" y2="100%"><stop stop-color="white" stop-opacity=".95"/><stop offset="1" stop-color="white" stop-opacity=".38"/></linearGradient>
+<linearGradient id="b" x2="100%" y2="80%"><stop stop-color="#87afff"/><stop offset="1" stop-color="#385bfe"/></linearGradient>
+<linearGradient id="v" x2="80%" y2="100%"><stop stop-color="#9aa6ff"/><stop offset="1" stop-color="#7278f8"/></linearGradient>
+<pattern id="grid" width="52" height="28" patternUnits="userSpaceOnUse"><path d="M0 0 52 28M0 28 52 0" fill="none" stroke="#6689ea" stroke-width=".65" opacity=".34"/></pattern>
+<pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".95" fill="#c38266" opacity=".38"/></pattern></defs><rect width="280" height="176" fill="url(#grid)"/>
+<path d="M-10 116 148 30 250 85 107 163M27 45 206 143 290 98" fill="none" stroke="white" stroke-width="1.4"/>
+<g fill="#7694ff" stroke="white" stroke-width="2"><circle cx="44" cy="87" r="4"/><circle cx="86" cy="53" r="4"/><circle cx="251" cy="85" r="4"/><circle cx="207" cy="143" r="4"/><circle cx="90" cy="143" r="4"/></g>
+<g filter="url(#shadow)"><g transform="translate(145 116) matrix(.83 .43 -.83 .43 0 0)"><rect x="-55" y="-55" width="110" height="110" rx="23" fill="#8aaaf6" transform="translate(4 4)"/><rect x="-55" y="-55" width="110" height="110" rx="23" fill="#a8c2ff" stroke="white" stroke-opacity=".9" stroke-width="1.5"/></g><g transform="translate(145 98) matrix(.83 .43 -.83 .43 0 0)"><rect x="-55" y="-55" width="110" height="110" rx="23" fill="#3d59ec" transform="translate(8 8)"/><rect x="-55" y="-55" width="110" height="110" rx="23" fill="url(#b)" stroke="white" stroke-opacity=".9" stroke-width="1.5"/></g><g transform="translate(145 72) matrix(.83 .43 -.83 .43 0 0)"><rect x="-55" y="-55" width="110" height="110" rx="23" fill="#c7d7fd" transform="translate(8 8)"/><rect x="-55" y="-55" width="110" height="110" rx="23" fill="url(#w)" stroke="white" stroke-opacity=".9" stroke-width="1.5"/></g>
+</g>
+<g transform="translate(57 63) rotate(-12)" filter="url(#shadow)"><rect x="-18" y="-18" width="36" height="36" rx="10" fill="url(#w)" stroke="#fff"/><path d="M-5 -7V5M-5 0Q6 0 6-6" fill="none" stroke="#4868ec" stroke-width="2"/><g fill="white" stroke="#4868ec" stroke-width="2"><circle cx="-5" cy="7" r="2.6"/><circle cx="-5" cy="-8" r="2.6"/><circle cx="6" cy="-7" r="2.6"/></g></g>
+<g transform="translate(219 43) rotate(14)" filter="url(#shadow)"><rect x="-16" y="-16" width="32" height="32" rx="9" fill="url(#b)" stroke="#fff"/><path d="M-5 -5 -10 0 -5 5 M5 -5 10 0 5 5 M2 -8 -2 8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`,
+`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 176"><defs>
+<filter id="shadow" x="-80%" y="-80%" width="280%" height="280%"><feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#243074" flood-opacity=".2"/></filter>
+<linearGradient id="w" x2="50%" y2="100%"><stop stop-color="#fff"/><stop offset="1" stop-color="#f1f5ff"/></linearGradient>
+<linearGradient id="u" x2="80%" y2="100%"><stop stop-color="white" stop-opacity=".95"/><stop offset="1" stop-color="white" stop-opacity=".38"/></linearGradient>
+<linearGradient id="b" x2="100%" y2="80%"><stop stop-color="#87afff"/><stop offset="1" stop-color="#385bfe"/></linearGradient>
+<linearGradient id="v" x2="80%" y2="100%"><stop stop-color="#9aa6ff"/><stop offset="1" stop-color="#7278f8"/></linearGradient>
+<pattern id="grid" width="52" height="28" patternUnits="userSpaceOnUse"><path d="M0 0 52 28M0 28 52 0" fill="none" stroke="#6689ea" stroke-width=".65" opacity=".34"/></pattern>
+<pattern id="dots" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".95" fill="#c38266" opacity=".38"/></pattern></defs><rect width="280" height="176" fill="url(#dots)"/>
+<path d="M-4 116C90 160 58 7 138 50S238 174 293 43" stroke="#fb8761" stroke-width="1.7" fill="none"/>
+<path d="m8 37 68 34-17 34-68-34z" fill="#ffd88e" opacity=".5"/><circle cx="236" cy="36" r="17" fill="#ff9f78" opacity=".43"/>
+<g transform="translate(148 85) rotate(11)" filter="url(#shadow)">
+<rect x="-52" y="-52" width="108" height="108" rx="24" fill="#ecb8a4"/>
+<rect x="-54" y="-56" width="108" height="108" rx="24" fill="url(#w)" stroke="#fff" stroke-width="2"/>
+</g>
+<g transform="translate(148 85) rotate(11)" fill="white" stroke="#fe7b52" stroke-width="1.6"><rect x="-62" y="-64" width="124" height="124" fill="none"/><rect x="-65.5" y="-67.5" width="7" height="7"/><rect x="58.5" y="-67.5" width="7" height="7"/><rect x="-65.5" y="56.5" width="7" height="7"/><rect x="58.5" y="56.5" width="7" height="7"/></g>
+<path d="M198 103 238 119 219 124 212 144Z" fill="#fa7444" stroke="white" stroke-width="3.5" stroke-linejoin="round" filter="url(#shadow)"/>
+<path d="m52 41 22 8-9 4-4 10Z" fill="#9c73fa" stroke="white" stroke-width="2" stroke-linejoin="round"/></svg>`].map(svg => "data:image/svg+xml," + encodeURIComponent(svg));
+        function RecommendationArt({ warm, children }) {
+            return createElement("div", {className:"omkt-art", "aria-hidden":true}, [
+                createElement("img",{ key:"back", src:recommendationArt[Number(warm)], alt:"" }),
+                createElement("div",{ key:"logo" },children)
+            ]);
+        }
+        function cardClick(event, open) {
+            if (!event.target.closest("button,a,[role=button],summary")) open();
+        }
+function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall, onOpen, onToggleFavorite, featured, warm, query, management }) {
             const repo = repoKeyOf(item);
             const enriched = repo ? stats?.[repo] : null;
             const author = enriched?.author ?? item.author;
             const stars = starCountOf(item, stats);
             const group = item.group && item.group !== "__none__" ? item.group : item.category || "未分类";
-            const href = item.repository || enriched?.homepage || item.homepage || (item.source === "smithery" && item.qualifiedName ? `https://smithery.ai/servers/${item.qualifiedName}` : null);
+            const href = [item.repository, enriched?.homepage, item.homepage].find(publicPageUrl) || (item.source === "smithery" && item.qualifiedName ? `https://smithery.ai/servers/${item.qualifiedName}` : null);
             const command = String(item.install?.command ?? "");
             const runner = /npx/i.test(command) ? "npx" : /uvx/i.test(command) ? "uvx" : /docker/i.test(command) ? "docker" : "本地命令";
             const method = !item.install ? item.installable ? "可一键安装" : "需手动配置" : item.install.transport === "stdio" ? `stdio · ${runner}` : item.install.deferred ? "远程 · 装时取端点" : "远程 · 免安装";
@@ -2544,41 +2756,42 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             const metric = typeof item.installs === "number" ? `${compact(item.installs)} ${item.installsLabel || "次使用"}` : typeof stars === "number" ? `★ ${compact(stars)}` : item.localInstalls > 0 ? `${item.localInstalls} 次本机安装` : "";
             const info = [source, method, item.statsAt ? `来源统计时间 ${new Date(item.statsAt).toLocaleString()}` : "", enriched?.fetchedAt ? `仓库统计时间 ${new Date(enriched.fetchedAt).toLocaleString()}` : "", enriched?.stale ? "仓库统计更新失败，保留旧值" : "", item.statsStale ? "来源读取失败，保留旧统计" : "", typeof stars === "number" ? `GitHub Star ${stars}` : "", item.localInstalls > 0 ? `从本市场安装过 ${item.localInstalls} 次` : ""].filter(Boolean).join(" · ");
             const open = () => onOpen(item);
-            const action = item.installed ? createElement("span", { key: "installed", style: { ...styles.sourceMiniBtn, display: "inline-flex", gap: 4, alignItems: "center", color: T.text, background: T.cardBg, cursor: "default" } }, "✓ 已安装")
+            const action = management ? createElement("button", {key:"manage", type:"button", className:"omkt-manage", disabled:busy || management.busy, onClick:management.run, "data-warning":management.warning},management.label) : item.installed ? createElement("span", { key: "installed", style: { ...styles.sourceMiniBtn, display: "inline-flex", gap: 4, alignItems: "center", color: T.text, background: T.cardBg, cursor: "default" } }, "✓ 已安装")
                 : item.installable ? createElement("button", { key: "install", type: "button", className: "omkt-primary", style: styles.smallPrimary, disabled: busy || installing, onClick: () => onInstall(item) }, installing ? "安装中…" : item.deprecated ? "仍要安装" : "安装")
                     : createElement("button", { key: "manual", type: "button", style: { ...styles.textBtn, fontSize: 13, padding: 0 }, onClick: open }, "需手动配置");
             const title = createElement("div", { key: "title", style: styles.cardHead }, [
-                href ? createElement("a", { key: "name", href, target: "_blank", rel: "noreferrer", className: "omkt-title", "data-omkt": "card-title", style: featured ? { ...styles.cardName, fontSize: 20 } : styles.cardName, title: item.title, onClick: event => { event.stopPropagation(); openExternal(event, href); } }, item.title)
-                    : createElement("span", { key: "name", "data-omkt": "card-title", style: featured ? { ...styles.cardName, fontSize: 20 } : styles.cardName, title: item.title }, item.title),
+                href ? createElement("a", { key: "name", href, target: "_blank", rel: "noreferrer", className: "omkt-title", "data-omkt": "card-title", style: featured ? { ...styles.cardName, fontSize: 20 } : styles.cardName, title: item.title, onClick: event => { event.stopPropagation(); openExternal(event, href); } }, highlighted(item.title, query))
+                    : createElement("span", { key: "name", "data-omkt": "card-title", style: featured ? { ...styles.cardName, fontSize: 20 } : styles.cardName, title: item.title }, highlighted(item.title, query)),
                 item.verified && !featured ? createElement("span", { key: "verified", "data-omkt": "card-verified", style: styles.verified }, "✓ 认证") : null,
                 item.deprecated ? createElement("span", { key: "deprecated", style: styles.deprecated, title: item.statusMessage }, "已废弃") : null,
             ]);
-            return createElement("article", { className: featured ? "omkt-card omkt-featured" : "omkt-card", style: featured ? { ...styles.smHero, height: 128, boxSizing: "border-box" } : styles.card, title: `${item.title}${author ? ` · ${author}` : ""}` }, featured ? [
-                createElement("div", { key: "featured", style: styles.smEyebrow }, item.official ? "♛ 官方精选" : "推荐连接器"),
-                createElement("div", { key: "feature-main", style: { display: "flex", alignItems: "center", gap: 14, minWidth: 0, flex: 1 } }, [
-                    createElement(ProductIcon, { key: "icon", item, size: 54, repositoryAvatar: enriched?.avatar }),
-                    createElement("div", { key: "body", style: { ...styles.cardLeft, cursor: "pointer" } }, [
-                        title,
+            return createElement("article", { onClick:event=>cardClick(event,open), "data-warm": Boolean(warm), className: featured ? "omkt-card omkt-featured" : "omkt-card", style: featured ? { ...styles.smHero, boxSizing: "border-box" } : styles.card, title: `${item.title}${author ? ` · ${author}` : ""}` }, featured ? [
+        createElement(RecommendationArt, {key:"art", warm:!!warm},createElement(ProductIcon, {item, size:56, repositoryAvatar:enriched?.avatar})),
+        createElement("div", {key:"featured",className:"omkt-kicker"}, createElement(UiIcon,{name:"sparkle",size:15}), item.official ? "官方精选" : warm ? "热门推荐" : "精选连接器"),
+        createElement("div", {key:"body",className:"omkt-pick"}, [
+            title,
                         createElement("button", { key: "desc", type: "button", "data-omkt": "desc", "aria-label": `查看 ${item.title} 详情`, onClick: open, style: { ...styles.textBtn, ...styles.smHDesc, display: "block", padding: 0, textAlign: "left", width: "100%" }, title: plainText(item.description || enriched?.description) }, plainText(item.description || enriched?.description || "来源未提供描述")),
-                        createElement("span", { key: "source", style: { fontSize: 14, color: T.text3, display: "flex", alignItems: "center", gap: 6 }, title: info }, [createElement(UiIcon, { key: "source-icon", name: "layers", size: 15 }), source]),
-                    ]),
-                    createElement("div", { key: "cta", "data-omkt": "card-cta", style: { flexShrink: 0 } }, action),
-                ]),
+            createElement("div",{key:"source",className:"omkt-pick-actions",title:info},[
+                createElement("button",{key:"detail",type:"button",onClick:open},"查看详情 →"),
+                createElement("div",{key:"cta","data-omkt":"card-cta"},action)
+            ])
+        ]),
             ] : [
                 createElement("div", { key: "head", style: styles.cardHd }, [
-                    createElement(ProductIcon, { key: "icon", item, size: 48, repositoryAvatar: enriched?.avatar }),
+                    createElement(ProductIcon, { key: "icon", item, size: 44, repositoryAvatar: enriched?.avatar }),
                     createElement("div", { key: "identity", style: styles.cardLeft }, [title, createElement("div", { key: "author", style: styles.cardAuthor }, author || "作者未标注")]),
                     createElement("div", { key: "secondary", style: { display: "flex", gap: 4, alignSelf: "flex-start", flexShrink: 0 } }, [
-                        createElement("button", { key: "fav", type: "button", className: item.favorite ? "omkt-icon omkt-icon-on" : "omkt-icon", style: { ...styles.iconBtn, width: 24, height: 26, padding: 3, color: item.favorite ? T.brand : T.text2 }, "aria-label": item.favorite ? "取消收藏" : "收藏", "aria-pressed": Boolean(item.favorite), onClick: () => onToggleFavorite(item) }, createElement(UiIcon, { name: "heart", size: 17 })),
-                        createElement("button", { key: "detail", type: "button", style: { ...styles.textBtn, padding: "3px 0", color: T.text2 }, "aria-label": `查看 ${item.title} 详情`, onClick: open }, createElement(UiIcon, { name: "more", size: 19 })),
+                        createElement("button", { key: "fav", type: "button", className: item.favorite ? "omkt-icon omkt-icon-on" : "omkt-icon", style: { ...styles.iconBtn, width: 24, height: 26, padding: 3, color: item.favorite ? "#e85570" : T.text3 }, "aria-label": item.favorite ? "取消收藏" : "收藏", "aria-pressed": Boolean(item.favorite), onClick: () => onToggleFavorite(item) }, createElement(UiIcon, { name: "heart", size: 17 })),
+                        createElement("button", {key:"detail",type:"button",className:"omkt-icon",style:{...styles.iconBtn,width:24,height:26,padding:3},"aria-label":"查看 "+item.title+" 详情",title:"查看详情",onClick:open},createElement(UiIcon,{name:"more",size:17})),
+
                     ]),
                 ]),
-                createElement("div", { key: "body", style: { ...styles.cardBody, gap: 0 }, role: "button", tabIndex: 0, "aria-label": `查看 ${item.title} 详情`, onClick: open, onKeyDown: event => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); open(); } } },
-                    createElement("div", { "data-omkt": "desc", style: styles.desc, title: item.statusMessage || undefined }, plainText(item.description || enriched?.description || "来源未提供描述"))),
+                createElement("div", { key: "body", style: { ...styles.cardBody, gap: 0 }, onClick:event=>{ event.stopPropagation(); open(); } },
+                    createElement("div", { "data-omkt": "desc", style: styles.desc, title: item.statusMessage || undefined }, highlighted(plainText(item.description || enriched?.description || "来源未提供描述"), query))),
                 createElement("div", { key: "ft", style: { display: "flex", alignItems: "center", gap: 8, marginTop: "auto", minWidth: 0 } }, [
                     rank ? createElement("span", { key: "rank", style: { fontSize: 12, color: T.text3 } }, `#${rank}`) : null,
                     createElement("span", { key: "category", style: styles.tag, title: "分类：" + group }, group),
-                    createElement("span", { key: "source", style: { fontSize: 12, color: T.text3, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: info }, source),
+                    createElement("span", { key: "source", className:"omkt-foot-source", style: { fontSize: 12, color: T.text3, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: info }, source),
                     metric ? createElement("span", { key: "metric", style: { fontSize: 12, color: T.text2, whiteSpace: "nowrap" }, title: info }, metric) : usageSort ? createElement("span", { key: "nouse", style: { fontSize: 12, color: T.text3 }, title: "按使用量排序时它排在后面：来源未公布使用量" }, "无使用量数据") : null,
                     createElement("div", { key: "cta", "data-omkt": "card-cta", style: { marginLeft: "auto", flexShrink: 0 } }, action),
                 ]),
@@ -2840,17 +3053,22 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			const candidates = [...new Set([artwork, src, repositoryAvatar, ...secondary].map(avatarSource).filter(Boolean))];
 			const imageSrc = candidates.find(value => !failed.has(value) && (failedRemoteIcons.get(value) ?? 0) <= Date.now());
 			if (imageSrc) {
-				return createElement("img", {
-					key: imageSrc, src: imageSrc, title: item.iconIssue || undefined, alt: "", width: size, height: size, loading: "lazy", decoding: "async",
-					referrerPolicy: "no-referrer", crossOrigin: imageSrc.startsWith("https:") ? "anonymous" : undefined,
-					onError: () => {
+                const rejectIcon = () => {
 						if (imageSrc.startsWith("https:")) {
 							if (failedRemoteIcons.size >= 512) failedRemoteIcons.delete(failedRemoteIcons.keys().next().value);
 							failedRemoteIcons.set(imageSrc, Date.now() + 15 * 60_000);
 						}
 						console.warn("[overall-mcp] 图标来源加载失败", name, imageSrc.startsWith("https:") ? new URL(imageSrc).hostname : "local");
 						setFailed(previous => new Set([...previous, imageSrc]));
-					}, style: box,
+                };
+				return createElement("img", {
+					key: imageSrc, src: imageSrc, title: item.iconIssue || undefined, alt: "", width: size, height: size, loading: "lazy", decoding: "async",
+					referrerPolicy: "no-referrer", crossOrigin: imageSrc.startsWith("https:") ? "anonymous" : undefined,
+                    onError: rejectIcon, style: box,
+                    onLoad: event => {
+                        const { naturalWidth, naturalHeight } = event.currentTarget;
+                        if (naturalWidth <= 1 || naturalHeight <= 1) rejectIcon();
+                    },
 				});
 			}
 			const note = item.iconIssue || (candidates.length ? "来源图标加载失败" : src || secondary.length ? "来源图标不在自动加载的信任范围内" : "发布方未提供可用图标");
@@ -3023,19 +3241,43 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		 * the repository, and the install command — because a market entry is only
 		 * half the story: the user needs the source of truth before deciding.
 		 */
-		function MarketDetail({ item, stats, media, busy, installing, mediaFailed, onRetryMedia, onClose, onInstall, onToggleFavorite }) {
+        function useSheet(onClose) {
+            const sheet = useRef(null);
+            const [active,select] = useState("概览");
+            const close = useRef(onClose);
+            close.current = onClose;
+            useEffect(()=>{
+                const panel = sheet.current;
+                if (!panel) return;
+                const previous = document.activeElement;
+                const focusable = () => Array.from(panel.querySelectorAll('button:not(:disabled),a[href],input,select,[tabindex="0"]')).filter(el=>el.getClientRects().length);
+                focusable()[0]?.focus();
+                const keydown = event => {
+                    if (event.key === "Escape") { event.stopPropagation(); close.current(); }
+                    if (event.key !== "Tab") return;
+                    const targets = focusable();
+                    const last = targets[targets.length - 1];
+                    if (event.shiftKey && document.activeElement === targets[0]) {event.preventDefault();last?.focus();}
+                    else if (!event.shiftKey && document.activeElement === last) {event.preventDefault();targets[0]?.focus();}
+                };
+                panel.addEventListener("keydown",keydown);
+                return ()=>{ panel.removeEventListener("keydown",keydown); previous?.focus({preventScroll:true}); };
+            },[]);
+            const tabs = labels => createElement("div",{key:"tabs", className:"omkt-detail-tabs",role:"group","aria-label":"详情栏目"},labels.map(label=>
+                createElement("button",{key:label,type:"button","aria-pressed":label===active,onClick:()=>{
+                    select(label);
+                    const body=sheet.current?.querySelector(".omkt-sheet-body");
+                    if(body) body.scrollTop=0;
+                }},label)));
+            const section = (label, ...children) => createElement("div",{key:label,hidden:active!==label,className:"omkt-sheet-section"},...children);
+            return {sheet,tabs,section};
+        }
+
+		function MarketDetail({ item, stats, media, busy, installing, mediaFailed, onRetryMedia, onClose, onInstall, onToggleFavorite, server, management, configure }) {
 			// "" | "ok" | "fail" — the copy button states its own result rather
 			// than flashing a message somewhere else; see `copyText`.
 			const [copyState, setCopyState] = useState("");
-			// Escape closes it, the same key that closes the config sheet. A panel
-			// that can only be dismissed by finding the ✕ traps anyone who works
-			// from the keyboard.
-			useEffect(() => {
-				const onKey = (event) => { if (event.key === "Escape") onClose(); };
-				if (typeof window === "undefined") return undefined;
-				window.addEventListener("keydown", onKey);
-				return () => window.removeEventListener("keydown", onKey);
-			}, [onClose]);
+            const { sheet, tabs, section } = useSheet(onClose);
 			const repo = repoKeyOf(item);
 			const enriched = repo ? (stats ?? {})[repo] : null;
 			const repoMedia = repo ? (media ?? {})[repo] : null;
@@ -3068,16 +3310,16 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			// repo pages today — dshmarket measured it as 403 in 2026-09 and its
 			// own note says re-measure rather than infer, which is why both the
 			// direct link and this mirror are offered side by side.
-			const ghMirror = repo && item.repository
-				? `https://gh-proxy.com/${item.repository}`
+			const ghMirror = repo && repositoryPage
+				? `https://gh-proxy.com/${repositoryPage}`
 				: null;
-			const titleHref = item.repository || homepage || registryPage || null;
+			const titleHref = repositoryPage || homepage || registryPage || null;
 
 			return createElement("div", {
-				style: styles.overlay,
+				className:"omkt-scrim", style: styles.overlay,
 				onClick: (e) => { if (e.target === e.currentTarget) onClose(); },
 			}, [
-				createElement("div", { key: "panel", className: "omkt-panel", style: styles.detailPanel, role: "dialog", "aria-modal": true, "aria-label": `${item.title} 详情` }, [
+				createElement("div", { key: "panel", ref:sheet, "data-sheet":true, className: "omkt-panel", style: styles.detailPanel, role: "dialog", "aria-modal": true, "aria-label": `${item.title} 详情` }, [
 					// ---- header: identity + provenance, and the way out ----
 					createElement("div", { key: "head", style: styles.detailHead }, [
 						createElement("div", { key: "id", style: styles.detailIdentity }, [
@@ -3122,10 +3364,36 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 						item.deprecated && item.statusMessage
 							? createElement("div", { key: "why", style: styles.warnLine }, `上游说明：${item.statusMessage}`)
 							: null,
+					// links — the point of this panel. Built from data, not from
+					// rendered elements, so the dedupe is on the URL itself: an
+					// entry whose website IS its endpoint shows one chip, not two.
+					(() => {
+						const candidates = [
+							[homepage, "官网"],
+							[repositoryPage, repo ? "GitHub 仓库" : "主页"],
+							// GitHub access on this network class is intermittent; the
+							// mirror chip is the fallback that works while it is down.
+							[ghMirror, "GitHub 镜像"],
+							// A hosted endpoint IS its address: showing it lets the
+							// user point any other MCP client at the same server.
+							[item.install?.transport === "streamable-http" ? publicPageUrl(item.install.url) : null, "MCP 端点"],
+							[registryPage, "Smithery 页面"],
+						].filter(([href]) => typeof href === "string" && href.length > 0);
+						const seen = new Set();
+						const unique = candidates.filter(([href]) => {
+							if (seen.has(href)) return false;
+							seen.add(href);
+							return true;
+						});
+						return createElement("div", { key: "links", style: styles.detailLinks },
+							unique.map(([href, label]) => LinkChip({ href, label, title: href })));
+					})(),
 					]),
 
 					// ---- body: facts ----
-					createElement("div", { key: "body", style: styles.detailBody }, [
+            tabs(["概览","使用说明","工具与权限","版本记录","配置"]),
+					createElement("div", { key: "body", className:"omkt-sheet-body", style: styles.detailBody }, [
+                section("概览", [
 					// The repository's own pictures, bigger than on the card.
 					// Shown first because it is the only part of this panel a
 					// screenshot can answer, and absent when the repo has none.
@@ -3149,12 +3417,12 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 					// read as zero any more than it may sort as one. v4 puts this
 					// block above the catalogue facts, because the repository is the
 					// thing the reader came for.
-					repo ? createElement("div", { key: "gh", style: styles.ghBox }, [
+					repo && repositoryPage ? createElement("div", { key: "gh", style: styles.ghBox }, [
 						createElement("div", { key: "h", style: styles.ghHead }, "GITHUB 仓库"),
 						createElement("a", {
-							key: "r", className: "omkt-title", href: item.repository,
+							key: "r", className: "omkt-title", href: repositoryPage,
 							target: "_blank", rel: "noreferrer", style: styles.ghRepo,
-							onClick: (e) => openExternal(e, item.repository),
+							onClick: (e) => openExternal(e, repositoryPage),
 						}, repo),
 						// A row that already carries GitHub facts (the search source does)
 						// must render them even when the enrichment pass never ran — the
@@ -3197,7 +3465,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 					// facts, each labelled so nothing is ambiguous. Anything the
 					// GitHub block above already states (stars, last push) is not
 					// repeated: v4's rule is that a panel states each fact once.
-					createElement("div", { key: "facts", style: styles.detailFacts }, [
+					createElement("div", { key: "facts", className:"omkt-facts", style: styles.detailFacts }, [
 						DetailRow("来源", SOURCE_LABELS[`catalog:${item.source}`] ?? item.source),
 						DetailRow("作者", author ? `@${author}` : "—"),
 						DetailRow("版本", item.version ?? "—"),
@@ -3222,13 +3490,35 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 								: "尚未从本市场安装"),
 						DetailRow("安装方式",
 							item.installable
-								? item.install.transport === "stdio" ? "本地进程（stdio）" : "远程端点（streamable-http）"
+								? item.install?.transport === "stdio" ? "本地进程（stdio）" : item.install?.transport === "streamable-http" ? "远程端点（streamable-http）" : "安装时获取"
 								: "需手动配置"),
 						item.install?.transport === "streamable-http"
 							? DetailRow("端点", item.install.url)
 							: null,
 					].filter(Boolean)),
 
+                ]),
+                section("使用说明",
+                    createElement("h3",null,"接入方式"),
+                    createElement("p",null, !item.installable ? "请按项目文档手动配置此连接器。" :
+                        item.install?.transport==="stdio" ? "安装后，DSH 将通过本地进程调用工具。请先核对启动命令、参数与软件包来源。" :
+                        "安装后在已注册页面检查远程连接，按服务要求完成身份验证。"),
+                    createElement("p",null,plainText(description)),
+                    LinkChip({href:homepage || repositoryPage || registryPage,label:"打开项目文档 ↗"})),
+                section("工具与权限",
+                    DetailRow("传输方式",item.transport || item.install?.transport || "未提供"),
+                    DetailRow("工具数量",Number.isInteger(server?.health?.toolCount) ? `${server.health.toolCount} 个` : item.installed ? "请在已注册页面执行检查" : "安装并检查后可查看"),
+                    DetailRow("待补配置",server?.config?.missing ? server.config.missing.join("、") || "无缺失项" : "请按项目文档核对配置和授权范围"),
+                    server?.health && createElement("p",null,healthLine(server.health))),
+                section("版本记录",
+                    DetailRow("目录版本",item.version || "未提供"),
+                    DetailRow("当前版本",server?.update?.current || server?.package?.version || "未获取"),
+                    DetailRow("上游版本",server?.update?.latest || server?.update?.error || "未获取"),
+                    DetailRow("更新时间",(enriched?.pushedAt || item.updatedAt)?.slice(0,10)||"未提供"),
+                    repo && repositoryPage && LinkChip({href:"https://github.com/"+repo+"/releases",label:"查看 GitHub 发布记录 ↗"})),
+                section("配置", [
+                    !installCmd && createElement("p",{key:"hint"},item.install?.deferred?"安装时获取服务端点。":"目录未提供启动命令或端点。"),
+                    configure && createElement("button",{key:"configure",type:"button",style:styles.button,disabled:busy,onClick:()=>{onClose();configure();}},"配置连接"),
 					// the exact command the plugin would run, so nothing is hidden
 					installCmd
 						? createElement("div", { key: "cmd", style: styles.cmdBox }, [
@@ -3259,33 +3549,12 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 						])
 						: null,
 
-					// links — the point of this panel. Built from data, not from
-					// rendered elements, so the dedupe is on the URL itself: an
-					// entry whose website IS its endpoint shows one chip, not two.
-					(() => {
-						const candidates = [
-							[homepage, "官网"],
-							[item.repository, repo ? "GitHub 仓库" : "主页"],
-							// GitHub access on this network class is intermittent; the
-							// mirror chip is the fallback that works while it is down.
-							[ghMirror, "GitHub 镜像"],
-							// A hosted endpoint IS its address: showing it lets the
-							// user point any other MCP client at the same server.
-							[item.install?.transport === "streamable-http" ? item.install.url : null, "MCP 端点"],
-							[registryPage, "Smithery 页面"],
-						].filter(([href]) => typeof href === "string" && href.length > 0);
-						const seen = new Set();
-						const unique = candidates.filter(([href]) => {
-							if (seen.has(href)) return false;
-							seen.add(href);
-							return true;
-						});
-						return createElement("div", { key: "links", style: styles.detailLinks },
-							unique.map(([href, label]) => LinkChip({ href, label, title: href })));
-					})(),
+
+                ]),
 					]),
 					// actions
-					createElement("div", { key: "act", style: styles.detailActions }, [
+					createElement("div", { key: "act", className:"omkt-sheet-actions", style: styles.detailActions }, [
+                management ? createElement("button",{key:"manage",type:"button",style:styles.smallPrimary,disabled:busy||management.busy,onClick:()=>{onClose();management.run();}},management.label) :
 						item.installed
 							? createElement("span", { key: "i", style: styles.installed }, "已安装")
 							: item.installable
@@ -3295,7 +3564,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 									onClick: () => { onInstall(item); onClose(); },
 								}, installing ? "处理中…" : item.deprecated ? "仍要安装" : "安装")
 								: createElement("span", { key: "m", style: styles.hint },
-									item.repository ? "该来源未提供安装命令，请按仓库说明手动配置" : "无可安装信息"),
+									repositoryPage ? "该来源未提供安装命令，请按仓库说明手动配置" : "无可安装信息"),
 						onToggleFavorite
 							? createElement("button", {
 								key: "fav", type: "button",
@@ -3391,7 +3660,8 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             return createElement("a", { key, href, target: "_blank", rel: "noopener noreferrer", className: "omkt-title omkt-skill-source", style: { ...style, display: "block", width: "fit-content", maxWidth: "100%", color: undefined }, title: `打开来源网页：${name}`, onClick: event => openExternal(event, href) }, name);
         }
 
-        function UpdateCheckStatus({ scope, state, onChange }) {
+        function UpdateCheckStatus({ scope, state, onChange, onRetry }) {
+            const [category,setCategory] = useState("全部");
             if (!state) return null;
             if (state.restartRequired) return null;
             if (state.installing) return createElement("div", { role: "status", style: styles.message }, "正在安装插件更新…");
@@ -3448,6 +3718,15 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                 ...(report.skippedEntries ?? []).map(row => row.name + "（" + row.rootLabel + "） · " + row.reason),
                 ...(report.rootErrors ?? []).map(root => `${root.label}：${root.error}`),
             ];
+            const classify = row => {
+                if (row.error) return "失败";
+                if (scope==="mcp" && !row.detectable) return "跳过";
+                if (row.status==="changed" || row.status==="newer" || row.updateAvailable) return "可更新";
+                return row.unpinned ? "未固定版本" : "已是最新";
+            };
+            const groups = details.map((_,i)=>i<report.entries.length ? classify(report.entries[i]) : i>=details.length-(report.rootErrors?.length||0) ? "目录异常" : "跳过");
+            const filters = [["全部",report.checked+skipped],["可更新",report.updatable],["已是最新",current],["失败",failed],["跳过",skipped],["未固定版本",unpinned],["目录异常",report.rootErrors?.length]];
+            const selected = filters.some(([key,count])=>key===category && count) ? category : "全部";
             return createElement("div", { style: styles.message }, [
                 createElement("div", { key: "summary", role: "status", style: { display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" } }, [
                     report.changed ? "技能目录已变化，请重新检查更新。" : summary,
@@ -3458,8 +3737,11 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                 ]),
                 !report.changed && details.length ? createElement("details", { key: "details" }, [
                     createElement("summary", { key: "label" }, "查看检查详情"),
+                    createElement("div",{key:"filters",className:"omkt-facets"},filters.filter(([k,count])=>!!count||k==="全部").map(([k,count])=>
+                        createElement("button",{key:k,type:"button","aria-pressed":selected===k,onClick:()=>setCategory(k)},k+" "+count))),
+                    failed>0 && onRetry && createElement("button",{key:"retry",type:"button",style:styles.textBtn,onClick:onRetry},"重新检查 "+label+" 更新"),
                     createElement("ul", { key: "rows", style: { maxHeight: "min(32vh, 240px)", overflowY: "auto", overflowWrap: "anywhere" } },
-                        details.map((line, i) => createElement("li", { key: i }, line))),
+                        details.filter((_,i)=>selected==="全部"||selected===groups[i]).map((line, i) => createElement("li", { key: i }, line))),
                 ]) : null,
             ]);
         }
@@ -3507,11 +3789,11 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 				? skill.dir.split(/[\\/]/).filter(Boolean).pop() || ""
 				: "";
 			return createElement("div", {
-				style: styles.overlay,
+				className:"omkt-scrim", style: styles.overlay,
 				onClick: (event) => { if (event.target === event.currentTarget) close(); },
 			}, [
 				createElement("div", {
-					key: "c", className: "omkt-panel", style: styles.detailPanel,
+					key: "c", className: "omkt-panel", "data-sheet":true, style: styles.detailPanel,
 					role: "dialog", "aria-label": `skill ${skill.name}`,
 				}, [
 					// The head is the MCP detail head: portrait tile, name, badges,
@@ -3837,12 +4119,12 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             ]);
         }
 
-		function SkillMarketCard({ item, installed, installing, onInstall }) {
+		function SkillMarketCard({ item, installed, installing, onInstall, onOpen, onUpdate, query }) {
 			const name = item.title ?? item.name ?? "未命名";
 			const downloads = typeof item.downloads === "number" ? item.downloads : NaN;
 			const stars = typeof item.stars === "number" ? item.stars : NaN;
 			const installable = item.installable !== false;
-			const action = item.browseRepository
+			const action = onUpdate ? createElement("button",{key:"update",type:"button",className:"omkt-manage",onClick:onUpdate},"更新") : item.browseRepository
 				? repositoryButton(item, onInstall, installing)
 				: installed
 				? createElement("span", { key: "i", style: styles.smBadge }, "已安装")
@@ -3856,30 +4138,24 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 						key: "i", type: "button", className: "omkt-primary", style: styles.smallPrimary,
 						disabled: installing, onClick: () => onInstall(item),
 					}, installing ? "安装中…" : "安装");
-			return createElement("div", { className: "omkt-skillcard", style: styles.smCard }, [
+			return createElement("div", { className: "omkt-skillcard", onClick:event=>cardClick(event,onOpen), style: styles.smCard }, [
 				createElement("div", { key: "t", style: styles.smTop }, [
-					createElement(SkillIcon, { key: "a", item, size: 48 }),
+					createElement(SkillIcon, { key: "a", item, size: 44 }),
 					createElement("div", { key: "m", style: styles.smBox }, [
 						skillSourceLink({ item, name, style: styles.smNm, key: "n" })
 							?? createElement("div", { key: "n", style: styles.smNm, title: name }, name),
 						createElement("div", { key: "s", style: styles.smSrc }, [
-							createElement("span", { key: "p", title: [skillSourceOrigin(item.source), versionText(item.version), item.category].filter(Boolean).join(" · ") }, item.collection || item.author || skillSourceOrigin(item.source)),
+                    item.collection ? createElement("span",{key:"collection",className:"omkt-collection"}, "安装当前技能 · ",
+                        skillSourceLink({item:{pageUrl:item.repository},name:item.collection,key:"repo"}) || item.collection)
+                        : createElement("span", { key: "p", title: [skillSourceOrigin(item.source), versionText(item.version), item.category].filter(Boolean).join(" · ") }, item.author || skillSourceOrigin(item.source)),
 						]),
 					]),
-                    createElement(ActionMenu, { key: "detail", label: `查看 ${name} 详情` }, [
-                        createElement("strong", { key: "name", style: { overflowWrap: "anywhere", maxWidth: 280 } }, name),
-                        createElement("div", { key: "about", style: { maxWidth: 280, fontSize: 14, color: T.text2, overflowWrap: "anywhere" } }, item.summary || item.descriptionError || "来源未提供描述"),
-                        createElement("div", { key: "facts", style: { fontSize: 13, color: T.text3 } }, [skillSourceOrigin(item.source), versionText(item.version)].filter(Boolean).join(" · ")),
-                        item.collection ? createElement("div", { key: "collection", style: { maxWidth: 280, fontSize: 13, color: T.text3 } }, [
-                            "安装当前技能。套件用法见 ",
-                            skillSourceLink({ item: { pageUrl: item.repository }, name: item.collection, key: "repo" }),
-                        ]) : null,
-                    ]),
+                createElement("button",{key:"detail",type:"button",style:styles.textBtn,"aria-label":"查看 "+name+" 详情",onClick:onOpen},createElement(UiIcon,{name:"more"})),
 				]),
-				createElement("p", { key: "d", style: styles.smDesc }, item.summary || item.descriptionError || "来源未提供描述"),
+				createElement("p", { key: "d", style: styles.smDesc }, highlighted(item.summary || item.descriptionError || "来源未提供描述",query)),
 				createElement("div", { key: "f", style: styles.smFoot }, [
                     createElement("span", { key: "category", style: styles.tag }, SKILL_CATEGORY_LABELS[skillCategoryOf(item)]),
-                    createElement("span", { key: "source", style: styles.smN, title: skillSourceOrigin(item.source) }, skillSourceLabel(item.source)),
+                    createElement("span", { key: "source",className:"omkt-foot-source", style: styles.smN, title: skillSourceOrigin(item.source) }, skillSourceLabel(item.source)),
                     Number.isFinite(downloads) && downloads >= 0 ? createElement("span", { key: "downloads", style: styles.smN, title: item.metrics?.error || (item.metrics?.at ? `统计时间 ${new Date(item.metrics.at).toLocaleString()}` : "收录时的统计") }, `↓ ${compactCount(downloads)} 次下载`) : null,
                     !(Number.isFinite(downloads) && downloads >= 0) && Number.isFinite(stars) && stars >= 0 ? createElement("span", { key: "stars", style: styles.smN, title: item.metrics?.error || (item.metrics?.at ? `统计时间 ${new Date(item.metrics.at).toLocaleString()}` : "收录时的统计") }, `★ ${compactCount(stars)}`) : null,
                     createElement("span", { key: "action", style: { marginLeft: "auto" } }, action),
@@ -4006,14 +4282,59 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		 * The wide cards highlight the first two ranked rows from the same list, not a second
 		 * request — the tab has one budget and this spends no extra.
 		 */
-        function SkillMarketHero({ item, alt, installed, installing, onInstall }) {
+        function SkillMarketDetail({ item, root, installed, action, busy, onInstall, onChange, onClose }) {
+            const { sheet, tabs, section } = useSheet(onClose);
+            const name = item.title || item.name;
+            const source = publicPageUrl(item.pageUrl) || publicPageUrl(item.repository);
+            const summary = item.summary || item.descriptionError || "来源未提供描述";
+            return createElement("div",{className:"omkt-scrim",style:styles.overlay,onClick:e=>{if(e.target===e.currentTarget)onClose();}},
+                createElement("div",{className:"omkt-panel",role:"dialog","aria-modal":true,"aria-label":name+" 详情","data-sheet":true,ref:sheet,style:styles.detailPanel},[
+                    createElement("div",{key:"head",style:styles.detailIdentity},[
+                        createElement(SkillIcon,{key:"icon",item,size:48}),
+                        createElement("div",{key:"name",style:styles.cardLeft},[
+                            createElement("strong",{key:"title",style:styles.detailTitle},name),
+                            createElement("span",{key:"by",style:styles.detailSub},item.author||item.collection||skillSourceLabel(item.source))
+                        ]),
+                        createElement("button",{key:"close",type:"button",style:styles.outlineBtn,onClick:onClose},"关闭")
+                    ]),
+                    createElement("div",{key:"links",style:styles.detailLinks},
+                        LinkChip({href:source,label:"来源主页 ↗"}),
+                        item.repository!==source && LinkChip({href:publicPageUrl(item.repository),label:"项目仓库 ↗"})),
+                    tabs(["概览","使用说明","版本记录","安装配置"]),
+                    createElement("div",{key:"body",className:"omkt-sheet-body"},[
+                        section("概览",createElement("p",null,summary),
+                            DetailRow("分类",SKILL_CATEGORY_LABELS[skillCategoryOf(item)]),
+                            DetailRow("来源",skillSourceOrigin(item.source)),
+                            DetailRow("版本",versionText(item.version)||"未提供"),
+                            DetailRow("安装状态",installed?"已安装至 "+root:"当前目录未安装"),
+                            Number.isFinite(item.downloads)&&DetailRow("下载量",String(item.downloads)),
+                            Number.isFinite(item.stars)&&DetailRow("Star",String(item.stars))),
+                        section("使用说明",createElement("p",null,summary),
+                            createElement("p",null,item.installNote || (item.browseRepository?"选择仓库内的技能并确认安装。":"安装后重启 DSH，在新会话中按技能说明使用。")),
+                            LinkChip({href:source,label:"查看完整使用说明 ↗"})),
+                        section("版本记录",DetailRow("目录版本",item.version || "未提供"),
+                            action && DetailRow("已安装版本",action.current || "未记录"),
+                            action && DetailRow("上游版本",action.latest || action.revision || "未提供"),
+                            action?.reason && createElement("p",{role:"status"},action.reason),
+                            action?.canRollback && createElement("button",{type:"button",style:styles.button,onClick:()=>onChange("rollback")},"回滚版本"),
+                            installed && !action && createElement("p",null,"请通过检查 Skill 更新查看最新检查结果。")),
+                        section("安装配置", DetailRow("目标目录",root),DetailRow("来源标识",item.id),
+                            createElement("p",null,"可在市场顶部更改安装目录。安装前请核对技能文件和来源。"))
+                    ]),
+                    createElement("div",{key:"actions",className:"omkt-sheet-actions",style:styles.detailActions},
+                        installed && action?.canUpdate ? createElement("button",{type:"button",style:styles.smallPrimary,onClick:()=>onChange("update")},"更新") :
+                        installed ? "已安装" : item.browseRepository || item.installable!==false ?
+                        createElement("button",{type:"button",style:styles.smallPrimary,disabled:busy,onClick:onInstall},item.browseRepository?"选择技能":"安装至 "+root) : "只提供索引")
+                ]));
+        }
+
+        function SkillMarketHero({ item, alt, installed, installing, onInstall, onOpen }) {
             const name = item.title ?? item.name ?? "未命名";
             const titleStyle = { ...styles.smHTitle, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-            return createElement("div", { className: "omkt-skillhero", style: { ...styles.smHero, height: 128, boxSizing: "border-box" } }, [
-                createElement("div", { key: "eyebrow", style: styles.smEyebrow }, alt ? "推荐技能" : "♛ 精选技能"),
-                createElement("div", { key: "main", style: { display: "flex", gap: 14, alignItems: "center", minWidth: 0, flex: 1 } }, [
-                    createElement(SkillIcon, { key: "icon", item, size: 54 }),
-                    createElement("div", { key: "text", style: { flex: 1, minWidth: 0 } }, [
+            return createElement("div", { className: "omkt-skillhero", onClick:event=>cardClick(event,onOpen), "data-warm":alt, style: { ...styles.smHero, boxSizing: "border-box" } }, [
+            createElement(RecommendationArt,{key:"art",warm:alt},createElement(SkillIcon,{item,size:56})),
+            createElement("div",{key:"eyebrow",className:"omkt-kicker"},createElement(UiIcon,{name:"sparkle",size:15}), alt ? "推荐技能" : "精选技能"),
+            createElement("div",{key:"main",className:"omkt-pick"},[
                         skillSourceLink({ item, name, style: titleStyle }) ?? createElement("div", { key: "name", style: titleStyle, title: name }, name),
                         createElement("div", { key: "summary", style: styles.smHDesc, title: item.summary }, item.summary || item.descriptionError || "来源未提供描述"),
                         createElement("span", { key: "source", title: [skillSourceOrigin(item.source), item.version && `v${item.version}`].filter(Boolean).join(" · "), style: { fontSize: 14, color: T.text3, display: "flex", alignItems: "center", gap: 6 } }, [
@@ -4023,11 +4344,14 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                                     style: { minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } })
                                 : skillSourceLabel(item.source),
                         ]),
-                    ]),
+
+                createElement("div",{ key:"buttons",className:"omkt-pick-actions"},[
+                    createElement("button",{key:"detail",type:"button",onClick:onOpen,"aria-label":"查看 "+name+" 详情"},"查看详情 →"),
                     item.browseRepository ? repositoryButton(item, onInstall, installing)
                         : installed ? createElement("span", { key: "installed", style: styles.smBadge }, "已安装")
                         : item.installable === false ? createElement("span", { key: "index", style: styles.smN, title: item.installNote }, "只提供索引")
                             : createElement("button", { key: "install", type: "button", className: "omkt-primary", style: styles.smallPrimary, disabled: installing, onClick: () => onInstall(item) }, installing ? "安装中…" : "安装"),
+                ]),
                 ]),
             ]);
         }
@@ -4035,7 +4359,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		/**
 		 * Each Skill source reports its own counts and failures.
 		 */
-		function SkillMarket({ installRoot, roots, onInstallRoot, onBatch, feedback, metricNote, data, error, busy, query, appliedQuery, onQuery, onSearch, onRefresh, installing, installed, onInstall, source, onSource, category, onCategory, page, pageSize, onPage, onPageSize, index, walk, walkBusy, fullSel, onFullSel, onWalk, sort = "default", onSort }) {
+		function SkillMarket({ controls, updateActions, onChange, installRoot, roots, onInstallRoot, onBatch, feedback, metricNote, data, error, busy, query, appliedQuery, onQuery, onSearch, onRefresh, installing, installed, onInstall, source, onSource, category, onCategory, page, pageSize, onPage, onPageSize, index, walk, walkBusy, fullSel, onFullSel, onWalk, sort = "default", onSort }) {
 			// Per-source slice vs full, as recorded by the walk that wrote the file.
 			const [indexDetailsOpen, setIndexDetailsOpen] = useState(false);
             const modes = (index && index.modes) || {};
@@ -4043,18 +4367,26 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			const totals = skillMarketTotals(data);
 			const { sources, items, sizes, exact, count } = totals;
 			const paging = data?.paging;
+            const categoryCounts = paging?.categories && new Map(Object.entries(paging.categories));
+            if (categoryCounts) categoryCounts.set("all", [...categoryCounts.values()].reduce((total,n)=>total+n,0));
 			const indexed = paging?.mode === "index";
 			const installedIds = Array.isArray(installed) ? installed : [];
 			const searching = String(appliedQuery ?? "").trim().length > 0;
 			const pageCount = Math.max(1, Math.ceil((paging?.matched ?? items.length) / pageSize));
 			const safePage = paging ? Math.floor(paging.offset / paging.limit) : Math.min(page, pageCount - 1);
 			const rows = busy || error ? [] : paging ? items : items.slice(safePage * pageSize, (safePage + 1) * pageSize);
-			const heroes = safePage === 0 && !searching && category === "all" && sort !== "name" ? rows.slice(0, 2) : [];
-			const pageRows = rows.slice(heroes.length);
-            const batchItems = rows.filter(item => item.installable && !item.browseRepository && !installedIds.includes(item.id));
+            const [detailId, setDetailId] = useState(null);
+            const detail = rows.find(item=>item.id===detailId);
+            const actions = new Map((updateActions || []).map(row=>[row.marketId,row]));
+            const canUpdate = item => installedIds.includes(item.id) && actions.get(item.id)?.canUpdate;
+            const filtered = rows.filter(item=>includesState(controls.status,installedIds.includes(item.id),canUpdate(item)));
+            const { picks:heroes, others:pageRows } = splitRecommendations(filtered,safePage===0 && !searching && category==="all" && sort!=="name",controls);
+            const batchItems = filtered.filter(item => item.installable && !item.browseRepository && !installedIds.includes(item.id));
 			const cardFor = (item) => createElement(SkillMarketCard, {
 				key: item.id,
 				item,
+                query:appliedQuery, onOpen:()=>setDetailId(item.id),
+                onUpdate:canUpdate(item)?()=>onChange("update",actions.get(item.id).id):null,
 				installed: installedIds.includes(item.id),
 				installing: installing === item.id,
 				onInstall,
@@ -4062,11 +4394,11 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			return createElement("div", { className: "omkt-skillpanel omkt-skill-browser", style: { ...styles.market, flexBasis: 0, gap: 6 } }, [
                 createElement("div", { key: "scroll", "data-omkt": "scroller", style: styles.marketScroll }, [
                 createElement("div", { key: "controls", className: "omkt-skill-tools" }, [
-                createElement(PageHeading, { key: "heading", title: "发现 Skill", hint: paging ? `${compactCount(paging.matched)} 个匹配${indexed ? " · 本地索引" : " · 实时样本"}` : data ? `${items.length} 个已列出技能` : `浏览 ${sources.length} 个技能来源`, actions: [
+                createElement(PageHeading, { key: "heading", compact:true, title: "发现 Skill", hint: paging ? `${compactCount(paging.matched)} 个匹配${indexed ? " · 本地索引" : " · 实时样本"}` : data ? `${items.length} 个已列出技能` : `浏览 ${sources.length} 个技能来源`, actions: [
                     createElement("button", { key: "manage", type: "button", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", color: T.brand }, disabled: Boolean(walk), "aria-expanded": indexDetailsOpen || Boolean(walk), onClick: toggleIndex }, [createElement(UiIcon, { key: "icon", name: "database" }), "管理来源"]),
                 ] }),
 				createElement("div", { key: "stick", style: styles.smSticky }, [
-                    createElement(MarketToolbar, { key: "toolbar", skill: true, query, onQuery, onSearch, busy,
+                    createElement(MarketToolbar, { key: "toolbar", skill: true, controls, counts:categoryCounts, suggestions:items.slice(0,3).map(row=>row.title || row.name).filter(Boolean), query, onQuery, onSearch, busy,
                         source: source || "all", sources: [["all", "全部来源"], ...Object.keys(SKILL_MARKET_LABELS).map(id => [id, skillSourceLabel(id)])], onSource,
                         category: category || "all", categories: [["all", "全部分类"], ...SKILL_CATEGORIES], onCategory,
                         sort, onSort, sorts: [["default", "热门排序（默认）"], ["name", "名称 A–Z"]], onRefresh,
@@ -4197,11 +4529,12 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     metricNote ? createElement("span", { key: "metrics-note", role: "status", style: styles.hint }, metricNote) : null,
                 ]) : null,
 				heroes.length
-					? createElement("div", { key: "h", style: { ...styles.smSpotlight, marginBottom: 16 } },
+                ? createElement(Recommendations,{key:"h",controls,total:filtered.length},
 						heroes.map((item, index) => createElement(SkillMarketHero, {
 							key: item.id,
 							item,
 							alt: index > 0,
+                        onOpen:()=>setDetailId(item.id),
 							installed: installedIds.includes(item.id),
 							installing: installing === item.id,
 							onInstall,
@@ -4215,7 +4548,12 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 					? createElement("div", { key: "nores", style: styles.message },
 						searching ? `没有匹配「${String(appliedQuery).trim()}」的 Skill，试试换个关键词或筛选条件。` : "当前筛选没有匹配的 Skill。")
 					: null,
-				createElement("div", { key: "g", className: "omkt-grid", style: styles.skillGrid }, pageRows.map(cardFor)),
+                !filtered.length && !!rows.length && createElement("div",{key:"filtered",style:styles.message},"本页没有符合安装状态的技能。请切换页码或选择全部状态。"),
+                detail && createElement(SkillMarketDetail,{key:detail.id,item:detail,root:roots?.find(r=>r.id===installRoot)?.label || installRoot,
+                    installed:installedIds.includes(detail.id), action:actions.get(detail.id),busy:Boolean(installing),
+                    onInstall:()=>{setDetailId(null);onInstall(detail);}, onChange:kind=>{setDetailId(null);onChange(kind,actions.get(detail.id).id);},
+                    onClose:()=>setDetailId(null)}),
+				createElement("div", { key: "g", className: "omkt-grid", "data-layout":controls.layout, style: styles.skillGrid }, pageRows.map(cardFor)),
                 ]),
 				// With a local index each page arrives already paged, so `rest` is
 				// never longer than one page — gating the pager on `rest.length` hid
@@ -4445,7 +4783,8 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
     const resetView = patch => onView({ id: null, page: 0, limit: 5, ...patch });
     const selectRow = row => onView({ id: view.id === row.id ? null : row.id });
     const chooseFilter = id => { onFilter(id); resetView(); };
-    const stat = (key, label, value, hint) => createElement("div", { key, className: "omkt-callstat", style: { flex: "1 1 150px", minWidth: 136, padding: "10px 26px", borderRight: `1px solid ${T.line2}` } }, [
+    const stat = (key, label, value, hint) => createElement(key === "fail" ? "button" : "div", { key,
+        ...(key === "fail" ? { type:"button", disabled:!data, "aria-pressed":selectedMode==="fail", onClick:()=>resetView({mode:selectedMode==="fail"?"all":"fail"}) } : {}), className: "omkt-callstat", style: { flex: "1 1 150px", minWidth: 136, padding: "10px 26px", borderRight: `1px solid ${T.line2}` } }, [
         createElement("div", { key: "label", style: { fontSize: 14, color: T.text3 } }, label),
         createElement("div", { key: "numbers", style: { display: "flex", alignItems: "baseline", gap: "2px 12px", flexWrap: "wrap" } }, [
             createElement("strong", { key: "value", style: { fontSize: 30, fontWeight: 700, fontVariantNumeric: "tabular-nums", lineHeight: 1.25 } }, value),
@@ -4464,6 +4803,7 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
             stat("count", isMcp ? "工具调用" : "触发事件", data ? String(metrics.count) : "—", metrics.scope),
             stat("rate", isMcp ? "成功率" : "触发完成", metrics.rate === null ? "—" : isMcp ? `${metrics.rate}%` : `${metrics.ok} / ${metrics.ok + metrics.fail}`, isMcp ? `${metrics.ok} 成功 · ${metrics.fail} 失败` : `${metrics.loaded} 加载成功 · ${metrics.references} 命令引用 · ${metrics.fail} 失败`),
             stat("avg", "平均耗时", metrics.avgMs === null ? "—" : durationText({ status: "ok", ms: metrics.avgMs }), isMcp ? "工具往返延迟" : "工具加载实测耗时"),
+            stat("fail", "失败次数", data ? String(metrics.fail) : "—", selectedMode==="fail" ? "查看全部" : "仅看失败"),
         ]),
         !isMcp ? createElement("div", { key: "hint", style: { ...callStyles.hint, background: T.soft, borderRadius: 8, padding: "8px 12px" } }, [createElement(UiIcon, { key: "icon", name: "info", size: 16 }), "斜杠命令引用计入触发完成数，合并后仍按实际引用次数计。引用没有实测耗时。新增或移除 Skill 后需重启 DSH。"]) : null,
         error ? createElement("div", { key: "error", role: "alert", style: styles.error }, error) : null,
@@ -4921,6 +5261,9 @@ function Section({ close }) {
 			const [favTotal, setFavTotal] = useState(null);
 			const [marketPage, setMarketPage] = useState(0);
 			const [pageSize, setPageSize] = useState(20);
+            const mcpControls = useMarketControls(setMarketPage);
+            const skillControls = useMarketControls();
+            const scrollPositions = useRef(new Map());
 			const [detail, setDetail] = useState(null);
             const [updateChecks, setUpdateChecks] = useState({});
             const selfUpdate = updateChecks.plugin?.result;
@@ -5004,6 +5347,15 @@ function Section({ close }) {
             const [installRoot, setInstallRoot] = useState("plugin");
 			const skillsRequest = useRef(0);
             const skillMarketInstalled = useMemo(() => skills?.installedByRoot?.[installRoot] ?? skills?.installedMarketIds ?? (skills?.skills ?? []).map(row => row.marketId).filter(Boolean), [skills, installRoot]);
+            const skillMarketActions = useMemo(() => {
+                const actions = updateChecks.skill?.result?.actions;
+                if (!actions?.length) return [];
+                const local = new Map();
+                for (const row of [...(skills?.skills ?? []), ...(skills?.copies ?? [])]) {
+                    if (row.root === installRoot && row.marketId) local.set(row.id, row.marketId);
+                }
+                return actions.filter(row => row.marketId && local.get(row.id) === row.marketId);
+            }, [skills, installRoot, updateChecks.skill]);
 			const [skillWalkBusy, setSkillWalkBusy] = useState(false);
 			// Which sources the next walk should take to the end. Empty = every
 			// source on its slice, i.e. the 19.8k default.
@@ -5256,8 +5608,8 @@ function Section({ close }) {
 			 * Only the id travels: the host looks the row up in its own index, so a
 			 * crafted body cannot name a different download or a different target.
 			 */
-            function openSkillChanges(action) {
-                const items = (updateChecks.skill?.result?.actions || []).filter(row => action === "rollback" ? row.canRollback : row.canUpdate || row.reason);
+            function openSkillChanges(action, id) {
+                const items = (updateChecks.skill?.result?.actions || []).filter(row=>!id||row.id===id).filter(row => action === "rollback" ? row.canRollback : row.canUpdate || row.reason);
                 setSkillBatch({ action, items: items.map(row => action === "rollback" ? { ...row, reason: null } : row) });
             }
 
@@ -5932,7 +6284,7 @@ function Section({ close }) {
                     }
                     if (batch === statsBatch.current) setStarNote(failures.length
                         ? `${failures.length} 个仓库的统计未能更新，保留已有数字。可稍后刷新，或检查 GitHub 登录与访问额度。`
-                        : "本页仓库统计已更新");
+                        : "");
                 } catch (error) {
                     if (batch === statsBatch.current) setStarNote(`仓库统计更新失败，当前数字可能是旧数据：${String(error.message || error)}`);
                     setRepoStats(previous => {
@@ -6419,7 +6771,13 @@ function Section({ close }) {
 				scrollerRef.current = target;
 				const read = () => (target ? target.scrollTop
 					: (typeof window === "undefined" ? 0 : window.scrollY));
-				const onScroll = () => setShowTop(read() > 400);
+				const location = [space, tab, tab === "market" ? marketPage : tab === "skillmarket" ? skillMarketPage : ""].join(":");
+                if (target && target.scrollHeight > target.clientHeight) target.scrollTop = scrollPositions.current.get(location) ?? 0;
+                const onScroll = () => {
+                    const y = read();
+                    if (target && target.scrollHeight > target.clientHeight) scrollPositions.current.set(location, y);
+                    setShowTop(y > 400);
+                };
 				const host = target ?? (typeof window === "undefined" ? null : window);
 				if (!host) return undefined;
 				host.addEventListener("scroll", onScroll, { passive: true });
@@ -6430,7 +6788,7 @@ function Section({ close }) {
 				// first render, so they belong in the deps. Only state declared above
 				// this effect may appear here — the memoized page slice is declared
 				// further down and would be in its temporal dead zone.
-			}, [tab, market, servers]);
+			}, [space, tab, market, servers, skills, skillMarket, marketPage, skillMarketPage]);
 
 			function backToTop() {
 				const target = scrollerRef.current;
@@ -6651,17 +7009,20 @@ function Section({ close }) {
 			// 译文按「语言 + 原句」缓存，原文留在 about.original 里当 tooltip，
 			// 所以翻译只是把同一句话换成读者看得懂的说法，不是改写事实。
 			const localized = localizeRows(all, aboutI18n, pageLanguage());
+            const isConnected = s => s.enabled !== false && s.connected && !s.error && !s.starting && s.health?.ok !== false;
+            const hasFailure = s => s.error || s.health?.ok === false && !s.starting;
+            const needsConfig = s => s.needConfig === true && s.enabled !== false;
 			const stats = {
 				total: all.length,
 				enabled: all.filter((s) => s.enabled !== false).length,
 				disabled: all.filter((s) => s.enabled === false).length,
-				connected: all.filter((s) => s.enabled !== false && s.connected && !s.error && !s.starting && s.health?.ok !== false).length,
-				failed: all.filter((s) => s.error || s.health?.ok === false && !s.starting).length,
+				connected: all.filter(isConnected).length,
+				failed: all.filter(hasFailure).length,
 			};
 			// Mounted and enabled, but a required setting is empty — the rows whose
 			// tool calls will fail. A stopped row is not 「还差配置」, it is stopped.
-			const needConfigCount = all.filter((s) => s.needConfig === true && s.enabled !== false).length;
-            const firstFailedServer = all.find(server => server.error || server.health?.ok === false && !server.starting);
+			const needConfigCount = all.filter(needsConfig).length;
+            const firstFailedServer = all.find(hasFailure);
 
 			// ---- the update queue, derived for render ----
 			// The bar reports two facts and no more: how many items the host has
@@ -6729,6 +7090,7 @@ function Section({ close }) {
 				return [...set].sort();
 			}, [servers]);
 
+            const canUpgrade = row => row?.update?.updateAvailable && !answered({key:rowKey(row), name:row.name});
 			const groups = useMemo(() => {
 				const needle = nameFilter.trim().toLowerCase();
 				// The field advertises 「名称、来源或命令」, so all three (plus the URL
@@ -6752,8 +7114,10 @@ function Section({ close }) {
 					if (sourceFilter && source !== sourceFilter) continue;
 					if (stateFilter === "enabled" && server.enabled === false) continue;
 					if (stateFilter === "disabled" && server.enabled !== false) continue;
-					if (stateFilter === "connected" && (!server.connected || server.error || server.starting || server.health?.ok === false)) continue;
-					if (stateFilter === "failed" && !server.error && server.health?.ok !== false) continue;
+                    if (stateFilter === "connected" && !isConnected(server)) continue;
+					if (stateFilter === "failed" && !hasFailure(server)) continue;
+                    if (stateFilter === "config" && !needsConfig(server)) continue;
+                    if (stateFilter === "update" && (server.orphan || !canUpgrade(server))) continue;
 					if (!matches(server)) continue;
 					if (!bySource.has(source)) bySource.set(source, []);
 					bySource.get(source).push(server);
@@ -6761,7 +7125,7 @@ function Section({ close }) {
 				return [...bySource.entries()]
 					.map(([source, list]) => [source, list.sort((a, b) => a.name.localeCompare(b.name))])
 					.sort((a, b) => a[0].localeCompare(b[0]));
-			}, [servers, aboutI18n, sourceFilter, stateFilter, nameFilter]);
+			}, [servers, aboutI18n, sourceFilter, stateFilter, nameFilter, updateAnswers]);
             // Filter the complete registry first, then page the exact row
             // objects so row slots and source-wide operations keep their identity.
             const registryRows = groups.flatMap(([, rows]) => rows);
@@ -6830,28 +7194,54 @@ function Section({ close }) {
 			// lists' ~75 headings into 19 functional groups (Finance and Finance
 			// & Fintech become 金融支付); the three registries publish no category,
 			// so their entries sit under 未分类 rather than being hidden.
+            const managementFor = useMemo(() => {
+                const byName = new Map();
+                for (const row of servers ?? []) {
+                    if (row.orphan) continue;
+                    const key = JSON.stringify([row.source,row.name]);
+                    byName.set(key, byName.has(key) ? null : row);
+                }
+                return item => item.installed && item.proposedName
+                    ? byName.get(JSON.stringify(["catalog:" + item.source,item.proposedName])) : null;
+            }, [servers]);
+
+            function managementOf(item) {
+                const row = managementFor(item);
+                if (!row) return null;
+                const checking = checkingKeys.includes(rowKey(row));
+                if (row.needConfig && (row.config || row.channel === "cli-json"))
+                    return {label:"去配置",warning:true,busy:checking||configHintKey===rowKey(row),run:()=>doConfigure(row)};
+                if (canUpgrade(row)) return { label:"更新",busy:checking,run:()=>doUpdate(row) };
+                if (hasFailure(row)) return {label:"查看异常",warning:true,run:()=>{
+                    setSourceFilter(row.source); setStateFilter("failed"); setNameFilter(row.name); changeRegistryView({page:0}); setTab("registry");
+                }};
+                return null;
+            }
+            const scopedItems = useMemo(() => marketItems?.filter(item =>
+                (!favOnly || item.favorite) && includesState(mcpControls.status, item.installed, mcpControls.status==="update" && canUpgrade(managementFor(item)))),
+                [marketItems, favOnly, mcpControls.status, managementFor, updateAnswers]);
 			const groupOptions = useMemo(() => {
-				if (!marketItems) return [];
+				if (!scopedItems) return [];
 				const counts = new Map();
 				let uncategorized = 0;
-				for (const item of marketItems) {
+				for (const item of scopedItems) {
 					if (!item.group) { uncategorized += 1; continue; }
 					counts.set(item.group, (counts.get(item.group) ?? 0) + 1);
 				}
 				const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 				return uncategorized > 0 ? [...sorted, ["__none__", uncategorized]] : sorted;
-			}, [marketItems]);
+			}, [scopedItems]);
 
 			// The host sends the whole merged listing (~5.4k items — upstream cost
 			// is identical for a capped slice); ordering and paging are a view
 			// concern, so they are applied here and never re-fetched. Memoized:
 			// sorting five thousand entries on every render (page flip, star
 			// enrichment, busy toggles) is tens of milliseconds of jank for nothing.
-			const sortedItems = useMemo(() => (marketItems
-				? marketItems
+			const sortedItems = useMemo(() => (scopedItems
+				? scopedItems
 					.filter((i) => !marketGroup
 						|| (marketGroup === "__none__" ? !i.group : i.group === marketGroup))
-					.filter((i) => !favOnly || i.favorite)
+
 					// 「默认」 means the order the host sent: it walks the sources
 					// round-robin so one marketplace cannot fill a page, and sorting
 					// that by quality here threw the mix away and served five
@@ -6859,7 +7249,7 @@ function Section({ close }) {
 					// default is left exactly as it arrived.
 					.slice()
 					.sort((a, b) => (marketSort === "default" ? 0 : compareMarket(a, b, marketSort, repoStats)))
-				: null), [marketItems, marketGroup, marketSort, repoStats, favOnly]);
+				: null), [scopedItems, marketGroup, marketSort, repoStats, favOnly]);
 			const pageCount = sortedItems ? Math.max(1, Math.ceil(sortedItems.length / pageSize)) : 0;
 			const safePage = Math.min(marketPage, pageCount - 1);
 			const pageItems = sortedItems
@@ -6981,8 +7371,10 @@ function Section({ close }) {
 			// The one outlined control that belongs beside the sub-line rather
 			// than in the run of text buttons on the first row.
             const highlightCount = marketSort === "default" && safePage === 0 && !marketAppliedQuery.trim() && !marketGroup && !favOnly && (pageItems?.length ?? 0) > 2 ? 2 : 0;
+            const { picks, others } = splitRecommendations(pageItems ?? [], highlightCount, mcpControls);
             const marketCard = (item, i, featured = false) => createElement(MarketCard, {
                 key: `${item.source}:${item.id ?? item.title}`, item, stats: repoStats, busy,
+                query:marketAppliedQuery, management:managementOf(item), warm:i===1,
                 installing: installingKey === itemKeyOf(item), featured,
                 rank: marketSort === "default" ? null : safePage * pageSize + i + 1,
                 usageSort: marketSort === "installs", onInstall: doInstall, onOpen: setDetail, onToggleFavorite: doToggleFavorite,
@@ -6993,10 +7385,10 @@ function Section({ close }) {
 			}, "⤓ 导出日志");
 			return createElement("div", { className: "omkt-page", style: styles.page, ref: pageRef }, [
 
-                createElement("div", { key: "head", style: styles.headWrap }, [
+                createElement("div", { key: "head", className: "omkt-header", style: styles.headWrap }, [
                     createElement("div", { key: "hd-panel", className: spaceClasses("omkt-pagehead", space), style: styles.pageHead }, [
                         createElement("div", { key: "title", style: styles.titleRow }, [
-                            createElement("span", { key: "mark", style: { ...styles.brandTile, width: 40, height: 40, background: MCP_SOFT, color: T.brand } }, brandMark(24)),
+                            createElement("span", { key: "mark", style: { ...styles.brandTile, width: 35, height: 35, background: T.brand, color: "#fff" } }, brandMark(24)),
                             createElement("strong", { key: "name", style: styles.pageTitle }, "全局 MCP & Skill"),
                             createElement("span", { key: "version", style: styles.versionChip, title: "插件版本" }, `v${CLIENT_VERSION}`),
                             selfUpdate?.updateAvailable
@@ -7014,6 +7406,12 @@ function Section({ close }) {
                                 createElement("span", { key: "dot", style: { width: 7, height: 7, borderRadius: "50%", background: statusError ? T.red : hostStatus ? T.green : T.text4 } }),
                                 statusError ? "连接异常" : hostStatus ? "宿主已连接" : "连接中…",
                             ]),
+                            updateJobs && (updateRunning || jobsFailed > 0) && tab !== "registry" &&
+                                createElement("button", {key:"queue",type:"button",style:styles.textBtn,onClick:()=>{
+                                    switchSpace("mcp");
+                                    setTab("registry");
+                                    setJobsOpen(true);
+                                }}, updateRunning ? `MCP 更新 ${updateJobs.done}/${updateJobs.total}` : `MCP 更新失败 ${jobsFailed} 项`),
                             createElement("button", { key: "hd-events", type: "button", className: "omkt-btn", style: { ...styles.outlineBtn, fontSize: 14, display: "inline-flex", gap: 8, alignItems: "center" }, title: running, onClick: toggleLog, "aria-expanded": logOpen }, [createElement(UiIcon, { key: "icon", name: "diagnostics", size: 17 }), logOpen ? "收起诊断" : "运行诊断"]),
                             createElement(ActionMenu, { key: "more", label: "插件操作" }, [
                                 createElement("button", { key: "scan", type: "button", style: styles.textBtn, disabled: busy, onClick: doScan }, "重新扫描宿主机"),
@@ -7070,7 +7468,7 @@ function Section({ close }) {
 					])
 					: null,
 
-				createElement("div", { key: "navigation", className: "omkt-navigation", style: { borderBottom: `1px solid ${T.line}`, marginBottom: 13 } }, [
+				createElement("div", { key: "navigation", className: "omkt-navigation", style: { borderBottom: `1px solid ${T.line}`, marginBottom: 6 } }, [
 					createElement("div", {
 						key: "spaces", className: "omkt-spaceswitch", style: styles.spaceSwitch, role: "tablist", "aria-label": "资源",
 						tabIndex: 0, onKeyDown: onSpacesKeyDown,
@@ -7080,7 +7478,7 @@ function Section({ close }) {
 							"aria-selected": space === id ? "true" : "false",
 							style: { ...styles.spacePill, ...(space === id ? styles.spacePillOn : {}) },
 							onClick: () => { if (space !== id) switchSpace(id); },
-						}, label)),
+						}, createElement(UiIcon, { name: id === "mcp" ? "plug" : "layers", size: 16 }), label)),
 						createElement("span", { key: "divider", "aria-hidden": true, style: { marginInlineStart: 2, width: 1, height: 17, background: T.line } }),
 					]),
 				createElement("div", { key: "tabs", className: spaceClasses("omkt-tabbar", space), role: "tablist", "aria-label": "页面", style: { ...styles.tabBar, gap: 12, marginBottom: 0 } },
@@ -7137,7 +7535,7 @@ function Section({ close }) {
                         createElement("span", { key: "label" }, space === "skill" ? "检查 Skill 更新" : "检查 MCP 更新")]),
                     space === "mcp" && createElement("button", { key: "directory", type: "button", "aria-label": "管理目录源", title: "管理目录源", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, minHeight: 34, flexShrink: 0, whiteSpace: "nowrap" }, onClick: () => { switchSpace("mcp"); setTab("market"); setCatalogDetailsOpen(true); setSourcesOpen(true); } }, [createElement(UiIcon, { key: "icon", name: "layers", size: 17 }), createElement("span", { key: "label", className: "omkt-directory-label" }, "管理目录源")]),
                 ]),
-                createElement(UpdateCheckStatus, { key: "resource-check", scope: space, state: updateChecks[space], onChange: openSkillChanges }),
+                createElement(UpdateCheckStatus, { key: "resource-check-"+space, onRetry:()=>checkUpdateScope(space), scope: space, state: updateChecks[space], onChange: openSkillChanges }),
                 storageOpen ? createElement(StorageDialog, { key: "storage", onClose: () => setStorageOpen(false) }) : null,
                 skillBatch ? createElement(SkillBatchDialog, { key: "skill-batch", batch: skillBatch, onClose: () => setSkillBatch(null),
                     onApply: applySkillItem, onFinish: finishSkillBatch }) : null,
@@ -7190,7 +7588,7 @@ function Section({ close }) {
                     skillsError ? createElement("div", { key: "scan-error", role: "alert", style: styles.error }, `技能列表读取失败，已安装状态可能尚未同步：${skillsError}`) : null,
                     skillMarket?.walkWriteError ? createElement("div", { key: "walk-write-error", role: "alert", style: styles.error }, skillMarket.walkWriteError) : null,
 					createElement(SkillMarket, {
-                        feedback: skillNote, metricNote: skillMetricNote,
+                        controls:skillControls, updateActions:skillMarketActions, onChange:openSkillChanges, feedback:skillNote, metricNote:skillMetricNote,
                         roots: skills?.roots, installRoot, onInstallRoot: setInstallRoot,
                         onBatch: items => setSkillBatch({ action: "install", root: installRoot, items,
                             destination: skills?.roots?.find(entry => entry.id === installRoot)?.dir || installRoot }),
@@ -7306,17 +7704,17 @@ function Section({ close }) {
                         createElement("button", { key: "scan", type: "button", className: "omkt-btn", style: styles.button, disabled: busy, onClick: doScan }, "重新扫描"),
                         createElement("button", { key: "market", type: "button", className: "omkt-btn", style: { ...styles.button, ...styles.primary }, onClick: () => setTab("market") }, "添加连接器"),
                     ] }),
-					createElement("div", { key: "stats", style: styles.stats }, [
-						createElement("span", { key: "t" }, `${stats.total} 台服务器`),
-						createElement("span", { key: "e" }, `${stats.enabled} 已启用`),
-						createElement("span", { key: "d" }, `${stats.disabled} 已停用`),
-						createElement("span", { key: "c" }, `${stats.connected} 已连接`),
-						stats.failed ? createElement("span", { key: "f", style: styles.error }, `${stats.failed} 连接异常`) : null,
-					]),
+                createElement("div",{key:"stats",className:"omkt-facets"},[
+                    ["",stats.total+" 台服务器"],["enabled",stats.enabled+" 已启用"],["disabled",stats.disabled+" 已停用"],
+                    ["connected",stats.connected+" 已连接"],["failed",stats.failed+" 连接异常"],
+                    ["config",needConfigCount+" 待配置"],
+                    ["update",(servers??[]).filter(row=>!row.orphan && canUpgrade(row)).length+" 可更新"]
+                ].map(([id,text])=>createElement("button",{key:"filter-"+id,type:"button","aria-pressed":stateFilter===id,
+                    onClick:()=>{setStateFilter(id);setSourceFilter("");setNameFilter("");changeRegistryView({page:0})}},text))),
                     firstFailedServer ? createElement("div", { key: "connection-warning", role: "alert", style: { display: "flex", gap: 12, alignItems: "center", padding: "3px 16px", minHeight: 40, border: "1px solid rgba(255,125,0,.3)", background: "rgba(255,125,0,.07)", borderRadius: 9, fontSize: 14 } }, [
                         createElement("span", { key: "icon", style: { color: T.amber } }, "ⓘ"),
                         createElement("span", { key: "reason", style: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: firstFailedServer.error || healthLine(firstFailedServer.health) }, `${firstFailedServer.name} · ${firstFailedServer.error || healthLine(firstFailedServer.health)}`),
-                        createElement("button", { key: "diagnosis", type: "button", style: { ...styles.textBtn, color: T.brand }, disabled: busy || checkingKeys.includes(rowKey(firstFailedServer)), onClick: () => { setSourceFilter(""); setStateFilter(""); setNameFilter(firstFailedServer.name); doHealth(firstFailedServer); } }, "查看诊断"),
+                        createElement("button", { key: "diagnosis", type: "button", style: { ...styles.textBtn, color: T.brand }, disabled: busy || checkingKeys.includes(rowKey(firstFailedServer)), onClick: () => { setSourceFilter(""); setStateFilter(""); changeRegistryView({page:0}); setNameFilter(firstFailedServer.name); doHealth(firstFailedServer); } }, "查看诊断"),
                     ]) : null,
 					!error && servers === null ? createElement("div", { key: "loading", style: styles.message }, "加载中…") : null,
 					// 来源已删除 — records the last scan proved no config file on
@@ -7630,6 +8028,8 @@ function Section({ close }) {
 							createElement("option", { key: "disabled", value: "disabled" }, "已停用"),
 							createElement("option", { key: "connected", value: "connected" }, "已连接"),
 							createElement("option", { key: "failed", value: "failed" }, "连接异常"),
+                            createElement("option",{key:"filter-config",value:"config"},"待配置"),
+                            createElement("option",{key:"filter-update",value:"update"},"可更新"),
 						]),
                         createElement("button", { key: "grouping", type: "button", style: { ...styles.button, ...(groupBySource ? { color: T.brand, background: MCP_SOFT } : {}) }, "aria-pressed": groupBySource, onClick: () => { setGroupBySource((value) => !value); changeRegistryView({ page: 0 }); } }, [createElement(UiIcon, { key: "icon", name: "layers", size: 17 }), "按来源分组"]),
 					]) : null,
@@ -7670,18 +8070,19 @@ function Section({ close }) {
 				space === "mcp" && tab === "market" ? createElement("div", {
 					key: "mkt", className: "omkt-tabbody", "data-omkt": "market", style: styles.market,
 				}, [
-                    createElement(PageHeading, { key: "heading", title: "发现 MCP 连接器", hint: market ? `${compactCount(market.total ?? marketItems.length)} 个可用连接器` : "浏览各个目录源的连接器", actions: [
+                    createElement(PageHeading, { key: "heading", compact:true, title: "发现 MCP 连接器", hint: market ? `${compactCount(market.total ?? marketItems.length)} 个可用连接器` : "浏览各个目录源的连接器", actions: [
+                        statsBusy && createElement("span", {key:"progress",role:"status",style:styles.hint}, "正在更新本页仓库统计…"),
                         createElement("span", { key: "coverage", style: { fontSize: 13, color: T.text3 } }, market?.counts ? `聚合 ${Object.keys(market.counts).length} 个目录源${market.deduped ? " · 已去重" : ""}` : ""),
                         createElement("button", { key: "sources", type: "button", style: { ...styles.textBtn, color: T.brand }, "aria-expanded": catalogDetailsOpen, onClick: () => setCatalogDetailsOpen(value => !value) }, "来源详情"),
                     ] }),
                     createElement(MarketToolbar, {
-                        key: "toolbar", query: marketQuery, onQuery: setMarketQuery, onSearch: () => loadMarket({ query: marketQuery }), busy: marketBusy,
+                        key: "toolbar", controls:{...mcpControls,change:patch=>{if(patch.status) setMarketGroup("");mcpControls.change(patch)}}, counts:new Map([["", scopedItems?.length ?? 0], ...groupOptions]), suggestions:marketItems?.slice(0,3).map(row=>row.title).filter(Boolean), query: marketQuery, onQuery: setMarketQuery, onSearch: () => loadMarket({ query: marketQuery }), busy: marketBusy,
                         source: marketSource, sources: marketSourceOptions.map(([value, label]) => [value, value ? label : "全部来源"]),
                         onSource: value => { setMarketSource(value); setMarketGroup(""); loadMarket({ source: value }); },
                         category: marketGroup, onCategory: value => { setMarketGroup(value); setMarketPage(0); },
                         categories: [["", "全部分类"], ...groupOptions.map(([name]) => [name, name === "__none__" ? "未分类" : name])],
                         sort: marketSort, sorts: SORT_OPTIONS.map(([value, label]) => [value, value === "default" ? "推荐排序" : label]), onSort: value => { setMarketSort(value); setMarketPage(0); },
-                        favOnly, onFavorite: async () => { const next = !favOnly; setFavOnly(next); setMarketPage(0); if (next && favTotal === null) await loadFavorites(); },
+                        favOnly, onFavorite: async () => { const next = !favOnly; setFavOnly(next); setMarketGroup(""); setMarketPage(0); if (next && favTotal === null) await loadFavorites(); },
                         onRefresh: () => { setMarketQuery(marketRequest.current.filters.query); return loadMarket({ refresh: true, keepPage: true }); },
                     }),
 					// 「使用量最多」 sums three counters that do not share a unit:
@@ -7920,7 +8321,7 @@ function Section({ close }) {
 								return reason ? `${label}（${kind}：${reason}）` : `${label}（${kind}）`;
 							}).join("、")}`)
 						: null,
-					starNote || statsBusy ? createElement("div", { key: "star", style: styles.hint }, statsBusy ? "正在更新本页仓库统计…" : starNote) : null,
+                    starNote && !statsBusy ? createElement("div", { key:"star", role:"status", style:styles.hint }, starNote) : null,
 					// The host reports which repo lookups failed; those repos have an
 					// empty media entry, so without this line "加载失败" would read as
 					// "这个仓库没有配图". The retry asks the host again regardless of
@@ -7951,13 +8352,13 @@ function Section({ close }) {
 							// 700px pane on a 1600px screen. The wrapper is the
 							// container the sheet's @container rules measure.
 							createElement("div", { key: "gridwrap", style: styles.gridHost },
-                                [highlightCount ? createElement("div", { key: "highlights", style: { ...styles.smSpotlight, marginBottom: 16 } }, pageItems.slice(0, highlightCount).map((item, i) => marketCard(item, i, true))) : null,
-                                createElement("div", { key: "grid", className: "omkt-grid", style: styles.cardColumns }, pageItems.slice(highlightCount).map((item, i) => marketCard(item, i + highlightCount))) ]))
+                        [picks.length ? createElement(Recommendations, {key:"highlights", controls:mcpControls,total:pageItems.length}, picks.map((item,i)=>marketCard(item,i,true))) : null,
+                                createElement("div", { key: "grid", className: "omkt-grid", "data-layout":mcpControls.layout, style: styles.cardColumns }, others.map((item, i) => marketCard(item, i + picks.length))) ]))
 
 						: null,
 
                     sortedItems ? createElement(PageFooter, { key: "pager", page: safePage, pageCount, pageSize,
-                        onPage: setMarketPage, onPageSize: value => { setPageSize(value); setMarketPage(0); }, note: marketAt ? `列表读取于 ${marketAt}${market?.cached ? "（缓存）" : ""}${market?.notModified > 0 ? ` · ${market.notModified} 源未变` : ""}` : "",
+                        onPage: setMarketPage, onPageSize: value => { setPageSize(value); setMarketPage(0); }, note: compactCount(sortedItems.length) + " 项 · " + (marketAt ? `列表读取于 ${marketAt}${market?.cached ? "（缓存）" : ""}${market?.notModified > 0 ? ` · ${market.notModified} 源未变` : ""}` : "目录结果"),
                     }) : null,
 
 				]) : null,
@@ -7971,6 +8372,8 @@ function Section({ close }) {
 							// second entry opened in the same slot must not inherit it.
 							key: `detail:${detail.source}:${detail.id ?? detail.title}`,
 							item: marketItems?.find(item => itemKeyOf(item) === itemKeyOf(detail)) ?? detail, stats: repoStats, media: repoMedia, busy,
+                    server:managementFor(detail), management:managementOf(detail),
+                    configure:managementFor(detail)?.config || managementFor(detail)?.channel==="cli-json" ? ()=>doConfigure(managementFor(detail)) : null,
 							installing: installingKey === itemKeyOf(detail),
 							mediaFailed: mediaFailures.some((e) => e.repo === repoKeyOf(detail)),
 							onRetryMedia: () => enrichMedia([detail], true),
