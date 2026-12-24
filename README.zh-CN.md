@@ -7,7 +7,7 @@
 <p align="center">中文 | <a href="README.md">English</a></p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.4.0-4d6bfe" alt="version 1.4.0"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.5.0-4d6bfe" alt="version 1.5.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -33,6 +33,8 @@
 「已注册 Skill」支持按使用次数和最近使用时间排序，统计近 7 天保留的本机记录，包括成功加载与斜杠引用。同名 Skill 共用统计，暂无记录的排在最后。
 
 在 Skill 市场和「已注册」列表中，有来源网址的技能可点击名称打开原网页。「查看」仍可打开本地技能详情。
+
+MCP 与 Skill 市场支持卡片和列表两种布局。推荐区使用保存在本机的偏好和使用记录，切换推荐组不会改变下方列表。技能卡片和详情页优先显示技能图标，缺少专属图标时可显示发布者的 GitHub 头像。
 
 ### 统计与排序
 

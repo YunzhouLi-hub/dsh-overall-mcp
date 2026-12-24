@@ -7,7 +7,7 @@
 <p align="center"><a href="README.zh-CN.md">中文</a> | English</p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.4.0-4d6bfe" alt="version 1.4.0"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.5.0-4d6bfe" alt="version 1.5.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -33,6 +33,8 @@ Both Registered lists default to 20 entries and offer **20 / 50 / 100** per page
 Registered Skills can be sorted by use count or last used. Both use retained local records from the past seven days, including successful loads and slash references. Skills with the same name share usage stats, and skills without records sort last.
 
 In the Skill market and Registered list, click a skill name to open its source page when one is available. **查看** still opens the local skill details.
+
+Both markets offer card and list views. Recommendations use local preferences and usage history. Cycling through recommendations keeps the results below in place. Skill cards and details show the skill's own icon when available and can use the publisher's GitHub avatar otherwise.
 
 ### Counters and ranking
 
