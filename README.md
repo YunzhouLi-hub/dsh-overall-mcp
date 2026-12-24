@@ -15,7 +15,7 @@
 **Manage MCP servers and Skills in DeepSeek Harness: discover local capabilities, install from several marketplaces, and inspect actual usage.** Open **全局 MCP & Skill** below Plugins in the sidebar.
 
 
-Validated compatibility target: **DSH 0.2.2-rc.5 / 0.3.0-rc.4**. Call and action-log persistence failures are reported separately from tool outcomes; unsaved entries can be retried. Malformed API responses are shown as errors instead of empty lists.
+Validated compatibility target: **DSH 0.2.2-rc.5 / 0.3.0-rc.4 / 0.3.0-rc.5**. Call and action-log persistence failures are reported separately from tool outcomes; unsaved entries can be retried. Malformed API responses are shown as errors instead of empty lists.
 
 ## Features
 

@@ -657,6 +657,7 @@ globalThis.fetch = async (url, init) => {
     assert.equal(init?.method, 'POST');
     return ok({ checked: 0, updatable: 0, failed: 0, entries: [], skipped: { '未记录市场来源': 3 }, rootErrors: [] });
   }
+  if (path === '/skills/usage') return ok({usage: summarizeUsage(CALL_ROWS.skill, 'skill', Date.now())});
   if (path.startsWith('/skills')) {
     calls.push('GET /skills');
     return ok(SKILLS);
@@ -729,7 +730,13 @@ new Function('window', 'require', code)(globalThis.window, requireShim);
 const mod = captured.factory(requireShim);
 assert.ok(mod.__test?.MarketCard, 'client exports __test.MarketCard');
 {
-  const { rankRecommendations, topicsFor } = mod.__test;
+  const { rankRecommendations, rankWithinSources, topicsFor } = mod.__test;
+  const mixed = [
+    {id:'a1', source:'a', stars:1}, {id:'b1',source:'b',stars:10},
+    {id:'a2', source:'a', stars:20}, {id:'b2',source:'b',stars:10},
+  ];
+  assert.deepEqual(rankWithinSources(mixed).map(row=>row.id),['a2','b1','a1','b2']);
+  assert.deepEqual(mixed.map(row=>row.id),['a1','b1','a2','b2']);
   const rows = withFeaturedGithubSkills([]);
   const regular = querySkillRows(rows, { limit: 2 });
   const { recommendationCandidates, ...page } = querySkillRows(rows, { limit: 2, recommendations: true });
@@ -761,6 +768,15 @@ assert.ok(mod.__test?.MarketCard, 'client exports __test.MarketCard');
     assert.notEqual(rankRecommendations('skill',recommendationCandidates,profile,[],[regular.items[0].id],now)[0].item.id,regular.items[0].id);
     const usage = summarizeUsage(['ok','failed'].map(status=>({space:'mcp',server:'figma',status,startedAt:new Date(now).toISOString()})), 'mcp',now);
     assert.deepEqual(usage,[{name:'figma',count:1,lastUsedAt:now}]);
+    const alternatives = [
+      {id:'awesome:upstash/context7',source:'awesome-list'}, {id:'docker:mcp/context7',source:'docker-catalog'},
+      {id:'github:github/github-mcp-server',source:'github-mcp'},
+    ];
+    for (const row of [{endpointProduct:'Context'}, {package:{name:'@upstash/context7-mcp'}}, {catalogId:alternatives[0].id}]) {
+      const picks = rankRecommendations('mcp',alternatives,profile,[{name:'local',...row}],[],now);
+      assert.deepEqual(Array.from(picks, pick=>pick.item.id),[alternatives[2].id]);
+    }
+    assert.equal(rankRecommendations('mcp',alternatives,profile,[{name:'context7'}],[],now).length,2);
     assert.match(rankRecommendations('mcp',recommendationCandidates,{...profile,usage},[],[],now)[0].reason,/近期调用/);
     await assert.rejects(reopened('skill',{kind:'search',topics:['raw search text']}),/无效/);
     await writeFile(path.join(home,'recommendations.json'),'{');
@@ -2186,7 +2202,7 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   assert.equal(textOf(walk(marketBody).find(n=>n.props?.['aria-current']==='page')), '1', 'current first page is marked');
   assert.equal(walk(marketBody).filter(n=>/^第 \d+ 页$/.test(n.props?.['aria-label'] ?? '')).length,3,'three numbered pages are reachable');
   const postsBeforePaging = calls.filter((c) => c.startsWith('POST /skills/market')).length;
-  const nextBtn = walk(marketBody).find((n) => n.type === 'button' && textOf(n) === '下一页 ›');
+  const nextBtn = walk(marketBody).find((n) => n.type === 'button' && n.props?.['aria-label'] === '下一页');
   assert.ok(nextBtn, 'the market has no next-page button');
   nextBtn.props.onClick();
   await settle();
@@ -2204,7 +2220,7 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
     postsBeforePaging + 1,
     'turning a page must request the next host slice',
   );
-  const prevBtn = walk(secondPage).find((n) => n.type === 'button' && textOf(n) === '‹ 上一页');
+  const prevBtn = walk(secondPage).find((n) => n.type === 'button' && n.props?.['aria-label'] === '上一页');
   assert.ok(prevBtn, 'the market has no previous-page button');
   prevBtn.props.onClick();
   await settle();
@@ -2330,7 +2346,7 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   const officePage = findByKey(walk(await render()), 'skillmarketbody')[0];
   const officeText = textOf(officePage);
   assert.match(officeText, /pdf|docx/, 'picking a category dropped the rows in it');
-  assert.equal(walk(officePage).find(n=>n.type==='button'&&textOf(n)==='下一页 ›').props.disabled,true,'one-page result has a disabled next control');
+  assert.equal(walk(officePage).find(n=>n.type==='button'&&n.props?.['aria-label'] === '下一页').props.disabled,true,'one-page result has a disabled next control');
   assert.ok(!officeText.includes('self-improving agent'), 'picking a category left the other rows on screen');
   assert.equal(calls.filter((c) => c.startsWith('POST /skills/market')).length, postsBefore + 1,
     'picking a category must query the host before paging');
@@ -2593,6 +2609,11 @@ console.log('Skill source failures: Chinese cause/action, precise 403 classifica
   assert.equal(pageSizeControl.props.value, 6);
   pageSizeControl.props.onChange({ target: { value: '20' } });
   await render(); await settle();
+  const visibleIds = async () => (await page()).filter(n => n.props?.['aria-label']?.startsWith('查看 metric-server-') && n.props.onClick).map(n => n.props['aria-label']);
+  assert.ok((await visibleIds()).includes('查看 metric-server-39 详情'));
+  assert.ok(!(await visibleIds()).includes('查看 metric-server-0 详情'));
+  (await page()).find(n => n.props?.['aria-label'] === '市场排序').props.onChange({ target: { value: 'name' } });
+  await render(); await settle();
   assert.match(textOf(await render()), /★ 100/);
   const refresh = async () => { (await page()).find(n => n.props?.['aria-label'] === '刷新市场').props.onClick(); await settle(); await render(); await settle(); };
   stars = 200; pulls = 20; await refresh();
@@ -2614,11 +2635,11 @@ console.log('Skill source failures: Chinese cause/action, precise 403 classifica
   fail = false; stars = 400; await refresh();
   assert.match(textOf(await render()), /★ 400/);
   assert.doesNotMatch(textOf(await render()), /统计未能更新/);
-  const open = (await page()).find(n => n.props?.['aria-label'] === '查看 metric-server-21 详情' && n.props?.onClick);
+  const open = (await page()).find(n => n.props?.['aria-label'] === '查看 metric-server-37 详情' && n.props?.onClick);
   open.props.onClick();
   const backgroundRefresh = (await page()).find(n => n.props?.['aria-label'] === '刷新市场').props.onClick;
   pulls = 37; backgroundRefresh(); await settle(); await render(); await settle();
-  const dialog = (await page()).find(n => n.props?.role === 'dialog' && n.props?.['aria-label'] === 'metric-server-21 详情');
+  const dialog = (await page()).find(n => n.props?.role === 'dialog' && n.props?.['aria-label'] === 'metric-server-37 详情');
   assert.match(textOf(dialog), /37 次拉取/, 'an open detail follows the new catalog record');
   (await page()).find(n => n.props?.title === '关闭' && n.type === 'button' && n.props?.onClick)?.props.onClick();
   catalogGate = null; repoStatsResponder = null;
@@ -2659,17 +2680,16 @@ console.log('Skill source failures: Chinese cause/action, precise 403 classifica
     const control = () => space === 'mcp' ? '按连接器筛选调用' : '按 Skill 筛选事件';
     walk(await render()).find(n => n.type === 'button' && textOf(n) === '近7天').props.onClick(); await settle();
     let tree = walk(await render());
-    assert.ok(tree.some(n => n.props?.className === 'omkt-callrail'));
-    const rail = tree.find(n => n.props?.className === 'omkt-callrail');
-    assert.match(textOf(rail), /近7天/);
-    assert.match(textOf(rail), space === 'mcp' ? /historical-connector1/ : /historical-skill1/);
+    const resource = tree.find(n => n.props?.['aria-label'] === control());
+    assert.equal(resource.props.title, '近7天');
+    assert.match(textOf(resource), space === 'mcp' ? /historical-connector（1）/ : /historical-skill（1）/);
     tree.find(n => n.props?.['aria-label'] === control()).props.onChange({ target: { value: space === 'mcp' ? 'historical-connector' : 'historical-skill' } }); await settle();
     walk(await render()).find(n => n.type === 'button' && textOf(n) === '近24小时').props.onClick(); await settle();
     tree = walk(await render());
-    assert.ok(!tree.some(n => n.props?.className === 'omkt-callrail'), 'out-of-window resources must not remain in the rail');
+    assert.doesNotMatch(textOf(tree.find(n => n.props?.['aria-label'] === control())), /historical-/, 'expired resources must leave the filter');
     assert.equal(tree.find(n => n.props?.['aria-label'] === control()).props.value, '', 'the expired resource selection is cleared');
     assert.match(textOf(await render()), /这段时间还没有调用/);
   }
   callScenario = null;
-  console.log('Calls time scope: historical MCP/Skill appear only in their window; rail counts, labels and expired selections follow the range ✓');
+  console.log('Calls time scope: historical MCP/Skill appear only in their window; filter counts, labels and expired selections follow the range ✓');
 }

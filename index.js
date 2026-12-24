@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.4.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "1515ac1c9dda5078f58e472e8e092b53a64f500ea592fbf6fa91ca85a3aa0701") throw new Error("client/client.js does not match the host");
+    if (digest !== "7e340162041177bccd9fd61ffee644a0eac0cbc2db15d3f7b3d9bf97906223f4") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.4.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -9012,6 +9012,9 @@ function searchText(row, info) {
   const topics2 = Array.isArray(row.topics) ? row.topics.join(" ") : "";
   return [info.name, info.title, row.summary, row.category, topics2, row.owner, row.install?.owner, row.install?.repo].join(" ").toLowerCase();
 }
+function registeredSkillCategory(skill) {
+  return infoFor({ name: skill.name, summary: skill.description }).category;
+}
 function infoFor(row) {
   let info = marketRowInfo.get(row);
   if (info) return info;
@@ -10605,6 +10608,22 @@ async function apply(ctx) {
     return enabled.map((entry) => byName.get(entry.name));
   }
   let healthVerdict = null;
+  const productsByHost = /* @__PURE__ */ new Map([
+    ["mcp.context7.com", "Context"],
+    ["api.githubcopilot.com", "Github"],
+    ["mcp.figma.com", "Figma"],
+    ["mcp.notion.com", "Notion"],
+    ["mcp.linear.app", "Linear"],
+    ["mcp.supabase.com", "Supabase"],
+    ["mcp.stripe.com", "Stripe"],
+    ["workers.mcp.cloudflare.com", "Cloudflare"],
+    ["mcp.slack.com", "Slack"]
+  ]);
+  function endpointProduct(value) {
+    if (typeof value !== "string" || !URL.canParse(value)) return void 0;
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.port ? productsByHost.get(url.hostname) : void 0;
+  }
   function publicList() {
     const orphans = new Set(orphanEntries());
     return registry.servers.map((s, slot) => {
@@ -10636,6 +10655,8 @@ async function apply(ctx) {
         slot,
         transport: s.transport,
         source: s.source,
+        catalogId: typeof s.catalogId === "string" && !s.catalogId.includes("://") ? s.catalogId : void 0,
+        endpointProduct: endpointProduct(s.url),
         artworkKey: mcpArtworkKey(s.catalogId, void 0, s.url),
         icon: publicIcon(s.icon),
         iconCandidates: cleanPublisherIcons(s.iconCandidates),
@@ -10816,6 +10837,7 @@ async function apply(ctx) {
   async function scanRegisteredSkills() {
     const answer = await readSkills({ dshHome: path11.dirname(dataDir()) });
     const installations = answer.skills.concat(answer.copies);
+    for (const skill of installations) skill.marketCategory = registeredSkillCategory(skill);
     const needsPage = new Set(installations.filter((row) => !row.pageUrl && row.marketId?.startsWith("skillhub:")).map((row) => row.marketId));
     if (needsPage.size) {
       const pages = /* @__PURE__ */ new Map();
@@ -12539,6 +12561,7 @@ async function apply(ctx) {
     }
     return {
       ...item,
+      endpointProduct: endpointProduct(item.install?.url),
       artworkKey: mcpArtworkKey(item.id, item.repository, item.install?.url),
       iconCandidates,
       raw: void 0,
@@ -13166,7 +13189,7 @@ async function apply(ctx) {
         await flushEvents(eventsFile);
         return json({ ok: true, persistence: eventPersistence(eventsFile) });
       })],
-      ["/api/overall-mcp/servers", ["GET"], guard(async () => json(await serversPayload()))],
+      ["/api/overall-mcp/servers", ["GET"], guard(async () => json({ ...await serversPayload(), usageSupported: true }))],
       // The skill space: directories on this machine, read into the same panel.
       // `?refresh=1` skips the 60-second cache — the 扫描 button and the first
       // open after install both want the disk, not the last answer.
@@ -13174,6 +13197,10 @@ async function apply(ctx) {
         const url = new URL(req.url);
         const refresh = url.searchParams.get("refresh") === "1";
         return json(await skillsPayload({ refresh }));
+      })],
+      ["/api/overall-mcp/mcp/usage", ["GET"], guard(async () => {
+        await callStore.refresh({ strict: true });
+        return json({ usage: summarizeUsage(callStore.rows, "mcp", callStore.now()) });
       })],
       ["/api/overall-mcp/skills/usage", ["GET"], guard(async () => {
         await callStore.refresh({ strict: true });
