@@ -4,7 +4,46 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { githubSkillDirectories, createSkillMarket, SKILL_MARKET_SOURCES, SKILL_MARKET_LABELS } from '../lib/skill-market.js';
+import { clawHubArtwork, githubSkillDirectories, createSkillMarket, SKILL_MARKET_SOURCES, SKILL_MARKET_LABELS } from '../lib/skill-market.js';
+import { readSkills } from '../lib/skills.js';
+
+test('ClawHub 图标只取匹配版本的技能头部、一级标题和可信发布者头像，落盘后仍可读取', async t => {
+	const ownerAvatar = 'https://avatars.githubusercontent.com/u/58493?v=4';
+	const body = { skill: { icon: 'lucide:Brain' }, owner: { image: ownerAvatar }, latestVersion: { version: '1.0' } };
+	assert.deepEqual(clawHubArtwork(body, '1.0'), { lucide: 'lucide:Brain', ownerAvatar });
+	body.skill = { description: '---\nmetadata: {"clawdbot":{"emoji":"🎮"}}\n---\n# Tool 🔒' };
+	assert.deepEqual(clawHubArtwork(body, '1.0'), { emoji: '🎮', ownerAvatar });
+	assert.deepEqual(clawHubArtwork(body, '0.8'), { ownerAvatar });
+	body.owner.image = 'https://avatars.githubusercontent.com/u/123?redirect=example';
+	body.skill.description = '---\nname: example\n---\n# Example 🔒\n\n## Extra 🎮';
+	assert.deepEqual(clawHubArtwork(body, '1.0'), { emoji: '🔒' });
+	body.skill.description = '## Example 🔒\n\nordinary text 🎮';
+	assert.deepEqual(clawHubArtwork(body, '1.0'), {});
+
+	const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'skill-icons-'));
+	t.after(() => fs.rm(dir, { recursive: true, force: true }));
+	for (const [name, header, receipt] of [
+		['declared', 'icon: lucide:Brain', {}],
+		['local', 'metadata: {"openclaw":{"emoji":"🎮"}}', {}],
+		['saved', '', { lucide: 'lucide:Brain', ownerAvatar }],
+		['untrusted', '', { ownerAvatar: 'https://example.com/avatar.png' }],
+		['invalid', 'metadata: {"emoji":}', {}],
+	]) {
+		const folder = path.join(dir, name);
+		await fs.mkdir(folder);
+		await fs.writeFile(path.join(folder, 'SKILL.md'), '---\nname: ' + name + '\n' + header + '\n---\n');
+		await fs.writeFile(path.join(folder, '.overall-mcp-icon.json'), JSON.stringify({marketId: 'clawhub:publisher/' + name, marketVersion: '1.0', ...receipt}));
+	}
+	const { skills } = await readSkills({ roots: [{id:'test',label:'test',dir}] });
+	const byName = Object.fromEntries(skills.map(row=>[row.name,row]));
+	assert.equal(byName.declared.lucide, 'lucide:Brain');
+	assert.equal(byName.declared.iconIssue, undefined);
+	assert.equal(byName.local.emoji, '🎮');
+	assert.equal(byName.saved.lucide, 'lucide:Brain');
+	assert.equal(byName.saved.ownerAvatar, ownerAvatar);
+	assert.equal(byName.untrusted.ownerAvatar, undefined);
+	assert.match(byName.invalid.iconIssue, /JSON/);
+});
 
 /** The smallest ZIP that the reader will accept: one stored `SKILL.md`. */
 function skillZip(entries) {

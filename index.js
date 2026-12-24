@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.4.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "7e340162041177bccd9fd61ffee644a0eac0cbc2db15d3f7b3d9bf97906223f4") throw new Error("client/client.js does not match the host");
+    if (digest !== "30ec36b7b83096c468981dc4b8d050afd1e8b20471b22c066dd4fb024c494475") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.4.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -2017,8 +2017,45 @@ function declaredIcon(metadata) {
   return publicIcon(neutral?.src) ?? publicIcon(records.find((icon) => publicIcon(icon?.src))?.src) ?? [metadata?.iconUrl, metadata?.icon, metadata?.logoUrl, metadata?.logo].map(publicIcon).find(Boolean);
 }
 function declaredEmoji(metadata) {
-  const value = metadata?.emoji ?? metadata?.metadata?.emoji;
-  return typeof value === "string" && value.length <= 24 && new RegExp("^(?=.*\\p{Emoji_Presentation}|.*\\uFE0F)[\\p{Emoji}\\p{Emoji_Component}\\u200D]+$", "u").test(value) ? value : void 0;
+  return [
+    metadata?.emoji,
+    metadata?.metadata?.emoji,
+    metadata?.metadata?.openclaw?.emoji,
+    metadata?.metadata?.clawdbot?.emoji,
+    metadata?.icon,
+    metadata?.metadata?.icon
+  ].find((value) => typeof value === "string" && value.length <= 24 && new RegExp("^(?=.*\\p{Emoji_Presentation}|.*\\uFE0F)[\\p{Emoji}\\p{Emoji_Component}\\u200D]+$", "u").test(value));
+}
+function githubAvatar(value) {
+  const href = publicIcon(value);
+  if (!href) return void 0;
+  const url = new URL(href);
+  if (url.port || url.hash) return void 0;
+  if (url.hostname === "github.com" && /^\/[a-z0-9][a-z0-9-]{0,38}\.png$/i.test(url.pathname) && /^\?size=\d{1,3}$/.test(url.search)) return href;
+  if (url.hostname === "avatars.githubusercontent.com" && /^\/(?:u|in)\/\d+$/.test(url.pathname) && /^(?:\?(?:(?:v|s|size)=\d{1,4})(?:&(?:v|s|size)=\d{1,4})*)?$/.test(url.search)) return href;
+}
+function skillArtwork(fields, manifest) {
+  let metadata = fields?.metadata;
+  const result = {};
+  if (typeof metadata === "string" && metadata.startsWith("{") && /"(emoji|icon)"\s*:/.test(metadata)) {
+    try {
+      metadata = JSON.parse(metadata);
+    } catch {
+      result.iconIssue = "\u6280\u80FD\u56FE\u6807\u5143\u6570\u636E JSON \u683C\u5F0F\u65E0\u6548";
+    }
+  }
+  const icon = declaredIcon(fields) ?? declaredIcon(metadata);
+  if (icon) result.icon = icon;
+  const lucide = [fields?.lucide, fields?.icon, metadata?.icon].find((value) => typeof value === "string" && /^lucide:[a-z][a-z0-9-]{0,63}$/i.test(value));
+  if (lucide) result.lucide = lucide;
+  const emoji = declaredEmoji({ emoji: fields?.emoji, icon: fields?.icon, metadata });
+  if (emoji) result.emoji = emoji;
+  if (manifest && !emoji && !lucide && !icon) {
+    const heading = /^#[ \t]+(.+)$/m.exec(manifest.slice(0, 16384))?.[1]?.trim().split(/\s+/);
+    const symbol = declaredEmoji({ emoji: heading?.[0], icon: heading?.at(-1) });
+    if (symbol) result.emoji = symbol;
+  }
+  return result;
 }
 function githubOwnerIcon(owner) {
   return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(owner ?? "") ? `https://github.com/${owner}.png?size=80` : void 0;
@@ -5460,11 +5497,12 @@ async function readSkillIconFile(dir, relative, fs10, limit) {
     await handle.close();
   }
 }
-async function skillIconMeta(meta, dir, fs10, inventoryOnly) {
+async function skillIconMeta(meta, text, dir, fs10, inventoryOnly) {
   const issueText = (error) => error.code ? `\u8BFB\u53D6\u6280\u80FD\u56FE\u6807\u5931\u8D25\uFF1A${error.code}` : error.message;
   const issues = [];
-  let icon = declaredIcon(meta) ?? declaredIcon(meta.metadata);
-  let emoji = declaredEmoji(meta);
+  let { icon, emoji, lucide, iconIssue } = skillArtwork(meta, text);
+  if (iconIssue) issues.push(iconIssue);
+  let ownerAvatar;
   let marketId;
   let marketVersion;
   let marketCommit;
@@ -5474,7 +5512,7 @@ async function skillIconMeta(meta, dir, fs10, inventoryOnly) {
   const candidates = publisherIcons(meta.homepage, meta.metadata?.homepage, meta.repository, meta.metadata?.repository);
   if (!inventoryOnly && !icon) {
     const rawPath = meta.icon ?? meta.logo ?? meta.metadata?.icon ?? meta.metadata?.logo;
-    const relative = typeof rawPath === "string" && !/^[a-z][a-z0-9+.-]*:\/\//i.test(rawPath) ? rawPath.trim().replace(/^\.\//, "") : "";
+    const relative = typeof rawPath === "string" && rawPath !== lucide && rawPath !== emoji && !/^[a-z][a-z0-9+.-]*:\/\//i.test(rawPath) ? rawPath.trim().replace(/^\.\//, "") : "";
     try {
       for (const candidate of relative ? [relative] : ["icon.png", "icon.webp", "logo.png"]) {
         const mime = SKILL_ICON_TYPES[path5.extname(candidate).toLowerCase()];
@@ -5495,8 +5533,8 @@ async function skillIconMeta(meta, dir, fs10, inventoryOnly) {
     try {
       const raw = await readSkillIconFile(dir, SKILL_ICON_METADATA, fs10, 16 * 1024);
       const stored = JSON.parse(raw.toString("utf8"));
-      const savedIcon = declaredIcon(stored);
-      const savedEmoji = declaredEmoji(stored);
+      const { icon: savedIcon, emoji: savedEmoji, lucide: savedLucide } = skillArtwork(stored);
+      ownerAvatar = githubAvatar(stored.ownerAvatar);
       const savedCandidates = cleanPublisherIcons(stored?.iconCandidates);
       if (stored?.marketId != null) {
         if (typeof stored.marketId !== "string" || !stored.marketId.trim() || stored.marketId.length > 512) throw new Error("\u5B89\u88C5\u6765\u6E90\u6807\u8BC6\u65E0\u6548");
@@ -5524,10 +5562,11 @@ async function skillIconMeta(meta, dir, fs10, inventoryOnly) {
         installedPage = skillSourcePage({ pageUrl: stored.pageUrl, source: marketId?.split(":", 1)[0] });
         if (!installedPage) issues.push("\u5B89\u88C5\u65F6\u8BB0\u5F55\u7684\u6765\u6E90\u7F51\u5740\u65E0\u6548");
       }
-      if (!marketId && !installedPage && !savedIcon && !savedEmoji && !savedCandidates.length) throw new Error("\u5B89\u88C5\u65F6\u8BB0\u5F55\u7684\u56FE\u6807\u4FE1\u606F\u65E0\u6548");
+      if (!marketId && !installedPage && !savedIcon && !savedEmoji && !savedLucide && !ownerAvatar && !savedCandidates.length) throw new Error("\u5B89\u88C5\u65F6\u8BB0\u5F55\u7684\u56FE\u6807\u4FE1\u606F\u65E0\u6548");
       if (icon && savedIcon && icon !== savedIcon) candidates.push(savedIcon);
       icon ??= savedIcon;
       emoji ??= savedEmoji;
+      if (!emoji) lucide ??= savedLucide;
       candidates.push(...savedCandidates);
     } catch (error) {
       if (error.code !== "ENOENT") issues.push(issueText(error));
@@ -5549,6 +5588,8 @@ async function skillIconMeta(meta, dir, fs10, inventoryOnly) {
   return {
     icon,
     emoji,
+    lucide,
+    ownerAvatar,
     ...marketId ? { marketId } : {},
     ...marketVersion ? { marketVersion } : {},
     ...marketCommit ? { marketCommit } : {},
@@ -5731,7 +5772,7 @@ async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
       license: typeof meta.license === "string" ? meta.license.trim() : "",
       author: typeof meta.author === "string" ? meta.author.trim() : "",
       homepage: typeof meta.homepage === "string" ? meta.homepage.trim() : "",
-      ...await skillIconMeta(meta, dir, fs10, inventoryOnly),
+      ...await skillIconMeta(meta, text, dir, fs10, inventoryOnly),
       tools: typeof meta.tools === "string" ? meta.tools.trim() : "",
       toolsOff: meta["disable-model-invocation"] === "true",
       ...size,
@@ -7582,8 +7623,7 @@ function clawhubItem(raw) {
     id: `clawhub:${owner ? `${owner}/` : ""}${slug}`,
     source: "clawhub",
     name: slug,
-    icon: declaredIcon(raw),
-    emoji: declaredEmoji(raw),
+    ...skillArtwork(raw),
     title: typeof raw.displayName === "string" && raw.displayName ? raw.displayName : slug,
     summary: clip2(raw.summary ?? raw.description ?? "", 240),
     version: typeof version === "string" ? version : void 0,
@@ -7606,6 +7646,16 @@ async function clawHubSkill({ slug, owner }, fetchImpl) {
     throw new Error("\u6765\u6E90\u8FD4\u56DE\u7684\u6280\u80FD\u53D1\u5E03\u8005\u4E0D\u5339\u914D");
   }
   return body;
+}
+function clawHubArtwork(body, version) {
+  const { skill, owner, latestVersion } = body;
+  const avatar = githubAvatar(owner?.image);
+  const text = typeof skill.description === "string" && (!version || version === latestVersion?.version) ? skill.description.slice(0, 32768) : "";
+  return {
+    ...avatar ? { ownerAvatar: avatar } : {},
+    ...skillArtwork(parseFrontmatter(text), text),
+    ...skillArtwork(skill)
+  };
 }
 async function loadClawhub({ refresh = false, query, limit, state }) {
   const cached = state.clawhub;
@@ -7680,6 +7730,7 @@ async function loadOfficial({ refresh = false, state, query }) {
   let next = 0;
   async function describe(name2) {
     let meta = {};
+    let manifest;
     let descriptionError;
     try {
       const raw = await fetchWithTimeout(
@@ -7687,7 +7738,8 @@ async function loadOfficial({ refresh = false, state, query }) {
         { fetchImpl: state.fetch }
       );
       if (!raw.ok) throw new Error("HTTP " + raw.status);
-      meta = parseFrontmatter(await raw.text());
+      manifest = await raw.text();
+      meta = parseFrontmatter(manifest);
     } catch (error) {
       descriptionError = "\u8BFB\u53D6 " + name2 + "/SKILL.md \u5931\u8D25\uFF1A" + clip2(error.message, 160);
     }
@@ -7696,8 +7748,7 @@ async function loadOfficial({ refresh = false, state, query }) {
       id: `official:${name2}`,
       source: "official",
       name: name2,
-      icon: declaredIcon(meta) ?? declaredIcon(meta.metadata),
-      emoji: declaredEmoji(meta),
+      ...skillArtwork(meta, manifest),
       title: typeof meta.name === "string" && meta.name ? meta.name : name2,
       summary: clip2(meta.description ?? "", 240),
       pageUrl: `https://github.com/${OFFICIAL_REPO}/tree/main/skills/${name2}`,
@@ -7729,8 +7780,7 @@ function skillhubItem(raw) {
     id: `skillhub:${slug}`,
     source: "skillhub",
     name: name2,
-    icon: declaredIcon(raw),
-    emoji: declaredEmoji(raw),
+    ...skillArtwork(raw),
     title: name2,
     summary: clip2(description, 240),
     version: typeof raw?.version === "string" ? raw.version : void 0,
@@ -7902,7 +7952,12 @@ function skillUpdateItem(skill, row) {
     return { ...item, install: { kind: "github-dir", repo: target.repo, dir: target.dir, ref: "HEAD", expectedRevision: row.revision } };
   }
   if (target.source === "clawhub" && row.status === "newer" && compareVersions(row.latest, target.current) > 0) {
-    return { ...item, install: { kind: "clawhub-zip", owner: target.owner, slug: target.slug, version: row.downloadVersion } };
+    return {
+      ...item,
+      ...skillArtwork(row.artwork),
+      ownerAvatar: githubAvatar(row.artwork?.ownerAvatar),
+      install: { kind: "clawhub-zip", owner: target.owner, slug: target.slug, version: row.downloadVersion }
+    };
   }
   throw new Error("\u8BE5\u6765\u6E90\u65E0\u6CD5\u9501\u5B9A\u4E0B\u8F7D\u7248\u672C\uFF0C\u8BF7\u6253\u5F00\u6765\u6E90\u9875\u624B\u52A8\u6838\u5BF9");
 }
@@ -8044,6 +8099,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
           if (target.source === "clawhub") {
             const body = await once(`clawhub:${target.owner.toLowerCase()}/${target.slug}`, () => clawHubSkill(target, lookupState.fetch));
             version = body.latestVersion?.version;
+            row.artwork = clawHubArtwork(body, version);
           } else {
             const listing = await once(`skillhub:${target.slug}`, () => loadSkillhub({
               refresh: true,
@@ -8086,7 +8142,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
   const metricCooldown = /* @__PURE__ */ new Map();
   let metricAuth = metricsAuthKey();
   const METRIC_TTL_MS = 5 * 6e4;
-  const metricIdentity = (item) => JSON.stringify([item.source, item.owner ?? "", item.install?.owner ?? "", item.install?.repo ?? "", item.install?.slug ?? item.name]);
+  const metricIdentity = (item) => JSON.stringify([item.source, item.owner ?? "", item.install?.owner ?? "", item.install?.repo ?? "", item.install?.slug ?? item.name, item.install?.version]);
   let metricsRevision = 0;
   function applyMetrics(items) {
     const metricCache = counters.cache;
@@ -8127,10 +8183,12 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
           if (deadline.aborted) throw new Error("\u672C\u6B21\u7EDF\u8BA1\u66F4\u65B0\u8D85\u65F6\uFF0C\u5269\u4F59\u6761\u76EE\u672A\u66F4\u65B0");
           if ((metricCooldown.get(item.source) ?? 0) > Date.now()) throw new Error("\u6765\u6E90\u8BF7\u6C42\u6B21\u6570\u53D7\u9650\uFF0C\u672C\u6B21\u4FDD\u7559\u4E0A\u6B21\u7EDF\u8BA1");
           let raw;
+          let artwork;
           if (item.source === "clawhub") {
             const slug = item.install?.slug || item.name;
             const body = await clawHubSkill({ slug, owner: item.install?.owner }, fetchImpl2);
             raw = body.skill.stats;
+            artwork = clawHubArtwork(body, item.install?.version);
           } else if (item.source === "skillhub") {
             const listing = await loadSkillhub({ refresh: true, state: { ...state, fetch: fetchImpl2 }, query: item.install?.slug || item.name, limit: 100 });
             const matches = listing.items.filter((row) => row.id === item.id && (!item.owner || row.owner === item.owner));
@@ -8138,6 +8196,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
             const match = matches[0];
             if (!match) throw new Error("\u6765\u6E90\u672A\u8FD4\u56DE\u8BE5\u6280\u80FD\u7684\u6700\u65B0\u7EDF\u8BA1");
             raw = match;
+            artwork = skillArtwork(match);
           } else {
             const repo = parseRepoRef(item.install?.repo);
             if (!repo) throw new Error("\u6280\u80FD\u7F3A\u5C11\u6709\u6548\u7684 GitHub \u4ED3\u5E93\u6807\u8BC6");
@@ -8146,13 +8205,19 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
           }
           const values = {};
           for (const key of ["downloads", "stars"]) if (typeof raw?.[key] === "number" && Number.isFinite(raw[key]) && raw[key] >= 0) values[key] = raw[key];
-          if (!Object.keys(values).length) throw new Error("\u6765\u6E90\u672A\u63D0\u4F9B\u53EF\u7528\u7684\u4E0B\u8F7D\u91CF\u6216 Star \u7EDF\u8BA1");
+          const hasCounters = Object.keys(values).length > 0;
           const missing = ["downloads", "stars"].filter((key) => typeof (saved?.values[key] ?? item[key]) === "number" && !(key in values));
-          const partialError = missing.length ? `\u6765\u6E90\u672A\u8FD4\u56DE${missing.map((key) => key === "downloads" ? "\u4E0B\u8F7D\u91CF" : "Star").join("\u3001")}\uFF0C\u4FDD\u7559\u4E0A\u6B21\u6570\u5B57` : null;
+          const partialError = !hasCounters ? "\u6765\u6E90\u672A\u63D0\u4F9B\u53EF\u7528\u7684\u4E0B\u8F7D\u91CF\u6216 Star \u7EDF\u8BA1" : missing.length ? `\u6765\u6E90\u672A\u8FD4\u56DE${missing.map((key) => key === "downloads" ? "\u4E0B\u8F7D\u91CF" : "Star").join("\u3001")}\uFF0C\u4FDD\u7559\u4E0A\u6B21\u6570\u5B57` : null;
           if (metricRevision.get(item.id) === revision) {
             metricCache.delete(item.id);
             metricsRevision++;
-            metricCache.set(item.id, { values: { ...saved?.values, ...values }, identity, at: (/* @__PURE__ */ new Date()).toISOString(), ...partialError ? { error: partialError } : {} });
+            const previous = saved?.values;
+            for (const key of missing) if (previous?.[key] != null) values[key] = previous[key];
+            for (const key of ["lucide", "ownerAvatar", "emoji", "icon", "iconIssue"]) {
+              if (previous?.[key] && !artwork?.[key]) values[key] = null;
+            }
+            const at = hasCounters ? (/* @__PURE__ */ new Date()).toISOString() : saved?.at ?? item.lastSeen ?? null;
+            metricCache.set(item.id, { values: { ...values, ...artwork }, identity, at, ...partialError ? { error: partialError } : {} });
             while (metricCache.size > 2e3) {
               const oldest = metricCache.keys().next().value;
               metricCache.delete(oldest);
@@ -8300,16 +8365,19 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
         await fs10.writeFile(destination, file.bytes, { flag: "wx" });
         written.push(filename);
       }
-      const icon = declaredIcon(item);
-      const emoji = declaredEmoji(item);
+      const [display] = applyMetrics([item]);
+      const { icon, emoji, lucide } = skillArtwork(display);
+      const ownerAvatar = githubAvatar(display.ownerAvatar);
       const iconCandidates = publisherIcons(item.homepage, item.pageUrl, item.repository);
       const pageUrl = commit ? "https://github.com/" + item.install.repo + "/tree/" + commit + (item.install.dir ? "/" + item.install.dir.split("/").map(encodeURIComponent).join("/") : "") : skillSourcePage({ ...item, marketId: item.id });
-      if (item.id || pageUrl || icon || emoji || iconCandidates.length) {
+      if (item.id || pageUrl || icon || emoji || lucide || ownerAvatar || iconCandidates.length) {
         await fs10.writeFile(path7.join(stage, SKILL_ICON_METADATA), JSON.stringify({
           marketId: item.id,
           pageUrl,
           icon,
           emoji,
+          lucide,
+          ownerAvatar,
           ...iconCandidates.length ? { iconCandidates } : {},
           ...kind === "clawhub-zip" && item.install.version ? { marketVersion: item.install.version } : {},
           ...commit ? { marketCommit: commit } : {}
@@ -11984,7 +12052,7 @@ async function apply(ctx) {
     ], { signal });
     const rootErrors = roots.filter((root) => root.error && root.error !== "missing").map((root) => ({ label: root.label, error: redactSecrets(root.error) }));
     const rootLabels = new Map(roots.map((root) => [root.id, root.label]));
-    const entries = report.entries.map(({ downloadVersion, ...row }) => ({
+    const entries = report.entries.map(({ downloadVersion, artwork, ...row }) => ({
       ...row,
       rootLabel: rootLabels.get(row.root),
       ...row.error ? { error: redactSecrets(row.error) } : {}
