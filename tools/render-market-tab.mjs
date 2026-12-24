@@ -11,12 +11,15 @@
 // earlier version seeded state by hook INDEX, which silently broke every time
 // Section gained a useState — the market payload landed in the wrong slot and
 // the assertions passed against a half-loaded tab. Interactions do not rot.
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { querySkillRows } from '../lib/skill-index.js';
-import { summarize } from '../lib/calls.js';
+import { tmpdir } from 'node:os';
+import { withFeaturedGithubSkills } from '../lib/skill-market.js';
+import { recommendationStore } from '../lib/recommendations.js';
+import { summarize, summarizeUsage } from '../lib/calls.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bundlePath = path.join(here, '..', 'client', 'client.js');
@@ -35,9 +38,8 @@ const ordinals = new Map();
 const reactStub = {
   createElement: (type, props, ...children) => {
     const p = props ?? {};
-    // Expand function components: a stub that only records the element type
-    // hides everything the component renders (MarketCard's preview strip).
-    if (typeof type === 'function') return type({ ...p, children });
+    // Let renderNode assign each component its own hook frame.
+    if (typeof type === 'function') return { type, props:{ ...p, children } };
     return { type, props: p, children };
   },
   useState(initial) {
@@ -726,6 +728,49 @@ const code = await readFile(bundlePath, 'utf8');
 new Function('window', 'require', code)(globalThis.window, requireShim);
 const mod = captured.factory(requireShim);
 assert.ok(mod.__test?.MarketCard, 'client exports __test.MarketCard');
+{
+  const { rankRecommendations, topicsFor } = mod.__test;
+  const rows = withFeaturedGithubSkills([]);
+  const regular = querySkillRows(rows, { limit: 2 });
+  const { recommendationCandidates, ...page } = querySkillRows(rows, { limit: 2, recommendations: true });
+  assert.deepEqual(page, regular);
+  assert.ok(recommendationCandidates.length > 2);
+  assert.equal(recommendationCandidates.filter(item=>item.collection === 'obra/superpowers').length, rows.filter(item=>item.collection === 'obra/superpowers').length);
+  assert.equal(querySkillRows(rows,{ limit:2, offset:2, recommendations:true }).recommendationCandidates, undefined);
+  const home = await mkdtemp(path.join(tmpdir(), 'omkt-preferences-'));
+  try {
+    const store = recommendationStore(home, console);
+    const now = Date.now();
+    const profile = { usage:[], ...await store('skill') };
+    const rank = data => rankRecommendations('skill',recommendationCandidates,data,[],[],now);
+    assert.equal(rank(profile)[0].item.id,regular.items[0].id);
+    const topics = topicsFor({ name:'Figma' });
+    await Promise.all(['search','view'].map(kind=>store('skill',{kind,topics})));
+    const reopened = recommendationStore(home,console);
+    const saved = await reopened('skill');
+    assert.equal(saved.events.length,2);
+    assert.deepEqual((await reopened('mcp')).events,[]);
+    const pick = rank({...profile,...saved})[0];
+    assert.ok(topicsFor(pick.item).includes('design') && !regular.items.some(row=>row.id === pick.item.id));
+    assert.match(pick.reason,/近期搜索/);
+    const favorited = await reopened('skill',{kind:'favorite',id:pick.item.id,enabled:true,topics});
+    const cleared = await reopened('skill',{kind:'clear'});
+    assert.equal(cleared.events.length,0);
+    assert.deepEqual(favorited.favorites,cleared.favorites);
+    assert.match(rank({...profile,...cleared})[0].reason,/收藏/);
+    assert.notEqual(rankRecommendations('skill',recommendationCandidates,profile,[],[regular.items[0].id],now)[0].item.id,regular.items[0].id);
+    const usage = summarizeUsage(['ok','failed'].map(status=>({space:'mcp',server:'figma',status,startedAt:new Date(now).toISOString()})), 'mcp',now);
+    assert.deepEqual(usage,[{name:'figma',count:1,lastUsedAt:now}]);
+    assert.match(rankRecommendations('mcp',recommendationCandidates,{...profile,usage},[],[],now)[0].reason,/近期调用/);
+    await assert.rejects(reopened('skill',{kind:'search',topics:['raw search text']}),/无效/);
+    await writeFile(path.join(home,'recommendations.json'),'{');
+    await assert.rejects(reopened('skill',{kind:'clear'}), SyntaxError);
+    assert.equal(await readFile(path.join(home,'recommendations.json'),'utf8'),'{');
+  } finally {
+    await rm(home,{recursive:true,force:true});
+  }
+  console.log('本地偏好、跨页候选、成功调用、收藏、市场隔离与损坏记录保护 ✓');
+}
 assert.equal(typeof mod.Section, 'function', 'client exports Section');
 const openedSourcePages = [];
 mod.apply({ slots: { inject() {} }, get: name => ({
@@ -1047,7 +1092,7 @@ assert.equal(grids.length, 1, 'card grid present');
 // cannot express one), so the class is the hook that makes it bite. Without
 // it the grid falls back to two columns on a wide pane.
 assert.equal(grids[0].props?.className, 'omkt-grid', 'grid carries the breakpoint class');
-const cards = walk(marketPage).filter((n) => n.type === 'article');
+const cards = walk(grids[0]).filter((n) => n.type === 'article');
 assert.equal(cards.length, 3, `one card per listing (got ${cards.length})`);
 const ctaButtonsAll = [];
 const ctaTexts = [];
@@ -1281,7 +1326,7 @@ function containsNode(root, target) {
   on.props.onClick();
   const restored = walk(await render());
   assert.equal(findByKey(restored, 'favnote').length, 0, 'turning it off drops the note');
-  assert.equal(walk(findByKey(restored, 'mkt')[0]).filter((n) => n.type === 'article').length, 3,
+  assert.equal(walk(findByKey(restored, 'grid')[0]).filter((n) => n.type === 'article').length, 3,
     'and the whole listing is back');
   console.log('favourites: 仅看收藏 filters the listing and admits the hidden ones ✓');
 }
@@ -2123,9 +2168,20 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   assert.match(textOf(brokenChip), /暂不可用/, 'the failed chip does not say it failed');
 
   const marketCards = walk(marketBody).filter((n) => n.props?.className?.split(' ').includes('omkt-skillcard'));
-  assert.equal(marketCards.length + walk(marketBody).filter(n => n.props?.className === 'omkt-skillhero').length, 20, 'the first page did not hold a full page of rows');
+  assert.equal(marketCards.length, 20, 'recommendations must not consume page slots');
+  assert.equal(walk(marketBody).filter(n => n.props?.className === 'omkt-skillhero').length, 2);
 
-  // Twenty items per host page; featured cards count toward that limit.
+  const rotate = async label => {
+    const panel = findByKey(walk(await render()), 'skillmarketbody')[0];
+    walk(panel).find(n => n.props?.['aria-label'] === label).props.onClick();
+    const next = findByKey(walk(await render()), 'skillmarketbody')[0];
+    assert.deepEqual(walk(next).filter(n=>n.props?.className === 'omkt-skillcard').map(textOf), marketCards.map(textOf));
+    assert.equal(textOf(walk(next).find(n=>n.props?.['aria-current']==='page')), '1');
+    return walk(next).filter(n=>n.props?.className === 'omkt-skillhero').map(textOf);
+  };
+  const firstPicks = walk(marketBody).filter(n=>n.props?.className === 'omkt-skillhero').map(textOf);
+  assert.notDeepEqual(await rotate('下一组推荐'), firstPicks);
+  assert.deepEqual(await rotate('上一组推荐'), firstPicks);
   assert.match(marketText, /每页 20 条/, 'the pager has no page-size control');
   assert.equal(textOf(walk(marketBody).find(n=>n.props?.['aria-current']==='page')), '1', 'current first page is marked');
   assert.equal(walk(marketBody).filter(n=>/^第 \d+ 页$/.test(n.props?.['aria-label'] ?? '')).length,3,'three numbered pages are reachable');
@@ -2300,8 +2356,8 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
 
   // The search box turns the listing into a query, which the host only accepts
   // as a POST body.
-  const installedHero = walk(findByKey(installedPage, 'skillmarketbody')[0]).find(n => n.props?.className === 'omkt-skillhero' && textOf(n).includes('self-improving agent'));
-  assert.match(textOf(installedHero), /已安装/, 'market uses scanned install provenance');
+  const installedCard = walk(findByKey(installedPage, 'skillmarketbody')[0]).find(n => n.props?.className === 'omkt-skillcard' && textOf(n).includes('self-improving agent'));
+  assert.match(textOf(installedCard), /已安装/, 'market uses scanned install provenance');
   const scanRow = SKILLS.skills.find(row => row.marketId === 'clawhub:pskoett/self-improving-agent');
   assert.ok(scanRow);
   // The API move removes that exact on-disk installation. A new scan must
@@ -2312,8 +2368,8 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   const rescan = walk(await render()).find(n => n.type === 'button' && textOf(n) === '重新扫描');
   assert.ok(rescan); await rescan.props.onClick(); await settle();
   walk(await render()).find(n => n.props?.role === 'tab' && textOf(n) === '市场').props.onClick(); await settle();
-  const uninstalledHero = walk(await render()).find(n => n.props?.className === 'omkt-skillhero' && textOf(n).includes('self-improving agent'));
-  assert.ok(walk(uninstalledHero).some(n => n.type === 'button' && textOf(n) === '安装'), 'removed Skill must be installable again');
+  const uninstalledCard = walk(await render()).find(n => n.props?.className === 'omkt-skillcard' && textOf(n).includes('self-improving agent'));
+  assert.ok(walk(uninstalledCard).some(n => n.type === 'button' && textOf(n) === '安装'), 'removed Skill must be installable again');
 
   const searchInput = walk(findByKey(installedPage, 'skillmarketbody')[0])
     .find((n) => n.props?.['aria-label'] === '搜索市场');
@@ -2532,6 +2588,10 @@ console.log('Skill source failures: Chinese cause/action, precise 403 classifica
   (await page()).find(n => n.props?.['aria-label'] === '市场排序').props.onChange({ target: { value: 'default' } });
   (await page()).find(n => n.props?.['aria-label'] === '搜索市场').props.onChange({ target: { value: '' } });
   (await page()).find(n => n.type === 'form' && n.props?.className === 'omkt-market-search').props.onSubmit({ preventDefault() {} }); await settle();
+  await render(); await settle();
+  const pageSizeControl = (await page()).find(n => n.props?.['aria-label'] === '每页条数');
+  assert.equal(pageSizeControl.props.value, 6);
+  pageSizeControl.props.onChange({ target: { value: '20' } });
   await render(); await settle();
   assert.match(textOf(await render()), /★ 100/);
   const refresh = async () => { (await page()).find(n => n.props?.['aria-label'] === '刷新市场').props.onClick(); await settle(); await render(); await settle(); };
