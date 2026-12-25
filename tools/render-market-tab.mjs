@@ -2051,6 +2051,9 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   const cards = walk(findByKey(skillPage, 'skillbody')[0])
     .filter((n) => n.props?.className?.split(' ').includes('omkt-skillcard'));
   assert.equal(cards.length, 3, 'one card per scanned skill');
+  const design = cards.find(card => textOf(card).includes('gzh-design'));
+  assert.ok(walk(design).some(node => node.props?.['data-skill-icon'] === 'palette'), '无图片的设计技能显示用途图标');
+  assert.ok(walk(cards).some(node => node.props?.['data-skill-icon'] === 'blocks'), '未分类技能仍有内置图标');
   // v5 stacks the card name -> what it does -> where it came from, so the
   // name and version share a row and the origin badge owns its own.
   const gzh = textOf(cards.find((c) => textOf(c).includes('gzh-design')));
@@ -2071,6 +2074,8 @@ assert.equal(String(findByKey(registryNodes, 'authbody')[0]?.props?.style?.displ
   const withDrawer = walk(await render());
   const drawer = withDrawer.find((n) => n.props?.role === 'dialog');
   assert.ok(drawer, '查看 did not open a drawer');
+  assert.ok(walk(drawer).some(node => node.type === 'img' && node.props?.src === 'data:image/png;base64,aGVsbG8='
+    && node.props?.title === '审计图标读取错误'), '详情页沿用已注册行的图片和读取诊断');
   const drawerText = textOf(drawer);
   assert.match(drawerText, /ab-test-analysis/, 'the drawer does not name the skill');
   assert.match(drawerText, /本机 · ECC/, 'the drawer does not say which root it came from');

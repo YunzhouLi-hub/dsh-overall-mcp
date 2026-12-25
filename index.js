@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.5.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "1ef5052a30457890ede619758481b009ded0cc0873cd8b1658cbdaa035aab2b1") throw new Error("client/client.js does not match the host");
+    if (digest !== "8fcfff80076898d508572132a09ec99ef860234a743b465b034c4be5f6cf6a7a") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.5.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -5447,6 +5447,7 @@ function findSkillManifest(paths, prefix = "") {
 }
 var SKILL_ICON_METADATA = ".overall-mcp-icon.json";
 var SKILL_ICON_BYTES = 64 * 1024;
+var SKILL_INTERFACE = "agents/openai.yaml";
 var SKILL_ICON_TYPES = { ".png": "png", ".webp": "webp", ".jpg": "jpeg", ".jpeg": "jpeg", ".gif": "gif" };
 function webSkillUrl(value) {
   if (typeof value !== "string") return null;
@@ -5497,7 +5498,7 @@ async function readSkillIconFile(dir, relative, fs10, limit) {
     await handle.close();
   }
 }
-async function skillIconMeta(meta, text, dir, fs10, inventoryOnly) {
+async function skillIconMeta(meta, text, dir, fs10, inventoryOnly, hasInterface) {
   const issueText = (error) => error.code ? `\u8BFB\u53D6\u6280\u80FD\u56FE\u6807\u5931\u8D25\uFF1A${error.code}` : error.message;
   const issues = [];
   let { icon, emoji, lucide, iconIssue } = skillArtwork(meta, text);
@@ -5513,20 +5514,31 @@ async function skillIconMeta(meta, text, dir, fs10, inventoryOnly) {
   if (!inventoryOnly && !icon) {
     const rawPath = meta.icon ?? meta.logo ?? meta.metadata?.icon ?? meta.metadata?.logo;
     const relative = typeof rawPath === "string" && rawPath !== lucide && rawPath !== emoji && !/^[a-z][a-z0-9+.-]*:\/\//i.test(rawPath) ? rawPath.trim().replace(/^\.\//, "") : "";
-    try {
-      for (const candidate of relative ? [relative] : ["icon.png", "icon.webp", "logo.png"]) {
+    const declared = relative ? [relative] : [];
+    if (hasInterface && !relative && !lucide && !emoji) {
+      try {
+        const yaml = await readSkillIconFile(dir, SKILL_INTERFACE, fs10, 32 * 1024);
+        const ui = parseFrontmatter("---\n" + yaml.toString("utf8") + "\n---").interface;
+        const paths = [ui?.icon_large, ui?.icon_small].filter((value) => typeof value === "string" && value.trim());
+        for (const value of paths) {
+          const file = value.trim().replace(/^\.\//, "");
+          if (Object.hasOwn(SKILL_ICON_TYPES, path5.extname(file).toLowerCase())) declared.push(file);
+        }
+        if (paths.length && !declared.length) issues.push("agents/openai.yaml \u672A\u63D0\u4F9B\u53D7\u652F\u6301\u7684\u4F4D\u56FE\u56FE\u6807");
+      } catch (error) {
+        issues.push(SKILL_INTERFACE + "\uFF1A" + issueText(error));
+      }
+    }
+    for (const candidate of /* @__PURE__ */ new Set([...declared, "icon.png", "icon.webp", "logo.png"])) {
+      try {
         const mime = SKILL_ICON_TYPES[path5.extname(candidate).toLowerCase()];
         if (!mime) throw new Error("\u6280\u80FD\u5185\u7684\u56FE\u6807\u987B\u4E3A PNG\u3001WebP\u3001JPEG \u6216 GIF");
-        try {
-          const data = await readSkillIconFile(dir, candidate, fs10, SKILL_ICON_BYTES);
-          icon = `data:image/${mime};base64,${data.toString("base64")}`;
-          break;
-        } catch (error) {
-          if (relative || error.code !== "ENOENT") throw error;
-        }
+        const data = await readSkillIconFile(dir, candidate, fs10, SKILL_ICON_BYTES);
+        icon = `data:image/${mime};base64,${data.toString("base64")}`;
+        break;
+      } catch (error) {
+        if (declared.includes(candidate) || error.code !== "ENOENT") issues.push(candidate + "\uFF1A" + issueText(error));
       }
-    } catch (error) {
-      issues.push(issueText(error));
     }
   }
   {
@@ -5682,6 +5694,7 @@ function unquote(value) {
 async function measure(dir, fs10, signal) {
   let files = 0;
   let bytes = 0;
+  let hasInterface = false;
   const queue = [dir];
   const issues = [];
   while (queue.length > 0 && files < MAX_FILES_PER_SKILL) {
@@ -5703,6 +5716,7 @@ async function measure(dir, fs10, signal) {
         continue;
       }
       if (!entry.isFile() || current === dir && entry.name === SKILL_ICON_METADATA) continue;
+      if (entry.name === "openai.yaml" && full === path5.join(dir, SKILL_INTERFACE)) hasInterface = true;
       files += 1;
       try {
         const stat3 = await fs10.stat(full);
@@ -5712,7 +5726,7 @@ async function measure(dir, fs10, signal) {
       }
     }
   }
-  return { files, bytes, issues };
+  return { files, bytes, issues, hasInterface };
 }
 async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
   signal?.throwIfAborted();
@@ -5758,7 +5772,7 @@ async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
       }
     }
     const meta = parseFrontmatter(text);
-    const { issues: issues2 = [], ...size } = inventoryOnly ? {} : await measure(dir, fs10, signal);
+    const { issues: issues2 = [], hasInterface, ...size } = inventoryOnly ? {} : await measure(dir, fs10, signal);
     if (issue) issues2.unshift(issue);
     signal?.throwIfAborted();
     const skill = {
@@ -5772,7 +5786,7 @@ async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
       license: typeof meta.license === "string" ? meta.license.trim() : "",
       author: typeof meta.author === "string" ? meta.author.trim() : "",
       homepage: typeof meta.homepage === "string" ? meta.homepage.trim() : "",
-      ...await skillIconMeta(meta, text, dir, fs10, inventoryOnly),
+      ...await skillIconMeta(meta, text, dir, fs10, inventoryOnly, hasInterface),
       tools: typeof meta.tools === "string" ? meta.tools.trim() : "",
       toolsOff: meta["disable-model-invocation"] === "true",
       ...size,
