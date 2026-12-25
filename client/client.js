@@ -4591,7 +4591,9 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			const downloads = typeof item.downloads === "number" ? item.downloads : NaN;
 			const stars = typeof item.stars === "number" ? item.stars : NaN;
 			const installable = item.installable !== false;
-			const action = onUpdate ? createElement("button",{key:"update",type:"button",className:"omkt-manage",onClick:onUpdate},"更新") : item.browseRepository
+			const action = item.metrics?.blocked && !installed
+                ? createElement("span", { className:"omkt-issues", title:item.metrics.error }, "暂停安装")
+                : onUpdate ? createElement("button",{key:"update",type:"button",className:"omkt-manage",onClick:onUpdate},"更新") : item.browseRepository
 				? repositoryButton(item, onInstall, installing)
 				: installed
 				? createElement("span", { key: "i", style: styles.smBadge }, "已安装")
@@ -4640,7 +4642,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		const skillSourceLabel = (id) => SKILL_MARKET_LABELS[id] ?? id;
         // Interpret the error for readers without changing the stored diagnostic.
         // In particular, a plain 403 is not evidence of rate limiting.
-        function skillSourceErrorMessage(row) {
+        function skillSourceErrorMessage(row, fallback) {
             const raw = String(row?.error ?? "");
             const github = ["official", "github"].includes(row?.id);
             if (github && /secondary rate limit|abuse detection/i.test(raw)) {
@@ -4667,7 +4669,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             if (/fetch failed|ENOTFOUND|ECONN|EAI_AGAIN|network|网络/i.test(raw)) {
                 return "暂时无法连接来源，请检查网络或代理设置后重试。";
             }
-            return "获取技能列表失败，请稍后重试；可展开查看原始错误。";
+            return fallback || "获取技能列表失败，请稍后重试；可展开查看原始错误。";
         }
 
 		// Where a source actually comes from. The short label above is fine inside a
@@ -4791,7 +4793,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     ]),
                     createElement("div",{key:"actions",className:"omkt-sheet-actions",style:styles.detailActions},
                         installed && action?.canUpdate ? createElement("button",{type:"button",style:styles.smallPrimary,onClick:()=>onChange("update")},"更新") :
-                        installed ? "已安装" : item.browseRepository || item.installable!==false ?
+                        installed ? "已安装" : item.metrics?.blocked ? createElement("span",{className:"omkt-issues"},"暂停安装 · "+item.metrics.error) : item.browseRepository || item.installable!==false ?
                         createElement("button",{type:"button",style:styles.smallPrimary,disabled:busy,onClick:onInstall},item.browseRepository?"选择技能":"安装至 "+root) : "只提供索引")
                 ]));
         }
@@ -4809,6 +4811,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     createElement("button",{key:"detail",type:"button",onClick:onOpen,"aria-label":"查看 "+name+" 详情"},"查看详情 →"),
                     item.browseRepository ? repositoryButton(item, onInstall, installing)
                         : installed ? createElement("span", { key: "installed", style: styles.smBadge }, "已安装")
+                        : item.metrics?.blocked ? createElement("span",{key:"blocked",className:"omkt-issues",title:item.metrics.error},"暂停安装")
                         : item.installable === false ? createElement("span", { key: "index", style: styles.smN, title: item.installNote }, "只提供索引")
                             : createElement("button", { key: "install", type: "button", className: "omkt-primary", style: styles.smallPrimary, disabled: installing, onClick: () => onInstall(item) }, installing ? "安装中…" : "安装"),
                 ]),
@@ -4819,7 +4822,24 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		/**
 		 * Each Skill source reports its own counts and failures.
 		 */
-		function SkillMarket({ indexDetailsOpen, setIndexDetailsOpen, controls, recommendations, updateActions, onChange, installRoot, roots, onInstallRoot, onBatch, feedback, metricNote, data, error, busy, query, appliedQuery, onQuery, onSearch, onRefresh, installing, installed, onInstall, source, onSource, category, onCategory, page, pageSize, onPage, onPageSize, index, walk, walkBusy, fullSel, onFullSel, onWalk, sort = "default", onSort }) {
+		function SkillMetricStatus({ note, onRetry }) {
+            if (!note.failures) return createElement("span", { role:"status", style:styles.hint }, note.message);
+            return createElement("details", { className:"omkt-issues", style:{ maxWidth:"100%", padding:"6px 10px" } },
+                createElement("summary", { style:{cursor:"pointer"} }, createElement("span",{role:"status"},note.message)),
+                createElement("ul", { style:{paddingLeft:18,maxHeight:210,overflowY:"auto",margin:"6px 0"} },
+                    note.failures.map(({item,error}) => {
+                        const name = item.title || item.name || item.id;
+                        const source = skillSourceLabel(item.source);
+                        const reason = skillSourceErrorMessage({id:item.source,error},error);
+                        return createElement("li",{key:item.id,style:{marginBottom:5}},
+                            skillSourceLink({item,name,style:{fontWeight:600}}) || createElement("strong",{style:{display:"block"}},name),
+                            (reason.startsWith(source) ? "" : source+" · ")+reason,
+                            reason !== error && createElement("details",null,createElement("summary",null,"原始错误"),error));
+                    })),
+                createElement("button",{type:"button",style:styles.outlineBtn,onClick:()=>onRetry(note.failures.map(row=>row.item),note.listingId)},"只重试失败项"));
+        }
+
+        function SkillMarket({ onRetryMetrics, indexDetailsOpen, setIndexDetailsOpen, controls, recommendations, updateActions, onChange, installRoot, roots, onInstallRoot, onBatch, feedback, metricNote, data, error, busy, query, appliedQuery, onQuery, onSearch, onRefresh, installing, installed, onInstall, source, onSource, category, onCategory, page, pageSize, onPage, onPageSize, index, walk, walkBusy, fullSel, onFullSel, onWalk, sort = "default", onSort }) {
 			// Per-source slice vs full, as recorded by the walk that wrote the file.
             const [installOpen, setInstallOpen] = useState(false);
             const scroll = useRef(null);
@@ -4847,7 +4867,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             const canUpdate = item => installedIds.includes(item.id) && actions.get(item.id)?.canUpdate;
             const filtered = rows.filter(item=>includesState(controls.status,installedIds.includes(item.id),canUpdate(item)));
             const showPicks = !busy && !error && safePage===0 && !searching && category==="all" && sort==="default" && controls.layout==="grid" && controls.status==="all";
-            const batchItems = filtered.filter(item => item.installable && !item.browseRepository && !installedIds.includes(item.id));
+            const batchItems = filtered.filter(item => item.installable && !item.metrics?.blocked && !item.browseRepository && !installedIds.includes(item.id));
 			const cardFor = (item) => createElement(SkillMarketCard, {
 				key: item.id,
 				item,
@@ -4946,7 +4966,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 					})),
 				]),
                 index?.truncations?.length ? createElement("details", { key: "coverage-gaps", style: { fontSize: 13, color: T.text2, overflowWrap: "anywhere" } }, [
-                    createElement("summary", { key: "caption", style: { cursor: "pointer" } }, `上次索引有 ${index.truncations.length} 项未收全，查看原因`),
+                    createElement("summary", { key: "caption", style: { cursor: "pointer" } }, `上次索引有 ${index.truncations.length} 个收录范围未完成，查看原因`),
                     ...index.truncations.map(({ source, reason }, i) => createElement("div", { key: i }, skillSourceLabel(source) + " · " + reason)),
                 ]) : null,
 				// The local index: what it holds, and the one verb that changes it.
@@ -4993,7 +5013,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                 ]),
                 feedback || metricNote ? createElement("div", { key: "feedback", style: { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 8, overflowWrap: "anywhere" } }, [
                     feedback ? createElement("span", { key: "note", role: "status", style: styles.message }, feedback) : null,
-                    metricNote ? createElement("span", { key: "metrics-note", role: metricNote.failed ? "alert" : "status", style: metricNote.failed ? styles.error : styles.hint }, metricNote.message) : null,
+                    metricNote ? createElement(SkillMetricStatus, { key:"metrics-note", note:metricNote, onRetry:onRetryMetrics }) : null,
                 ]) : null,
                 showPicks && createElement(Recommendations,{key:"h",rows:recommendations,onVisible:controls.loadArtwork,
                     render:(item,index,reason)=>createElement(SkillMarketHero,{
@@ -6773,20 +6793,29 @@ function Section({ close }) {
             }
 
             async function enrichSkillMetrics(items, refresh, listingId) {
+                if (listingId !== skillMarketRequest.current.id) return;
                 const id = ++skillMetricRequest.current;
-                const ids = items.filter(item => !item.collection && ['clawhub', 'skillhub', 'github'].includes(item.source)).map(item => item.id);
+                const targets = items.filter(item => !item.collection && ['clawhub', 'skillhub', 'github'].includes(item.source));
+                const ids = targets.map(item => item.id);
+                const report = failures => setSkillMetricNote(failures.length ? {
+                    listingId, failures, message:`本页 ${failures.length} 项统计更新失败，保留已有数字，查看原因`
+                } : null);
                 if (!ids.length) { setSkillMetricNote(null); return; }
-                setSkillMetricNote({failed:false,message:"正在更新本页下载量和 Star…"});
+                setSkillMetricNote({message:"正在更新本页下载量和 Star…"});
                 try {
                     const body = await api("/skills/market/metrics", { method: "POST", timeoutMs: 25000, body: JSON.stringify({ ids, refresh }) });
                     if (id !== skillMetricRequest.current || listingId !== skillMarketRequest.current.id) return;
-                    if (!body?.items || typeof body.items !== "object") throw new Error("技能统计响应格式无效");
+                    if (!Array.isArray(body?.errors) || ids.some(key=>typeof body.items?.[key]?.metrics?.stale !== "boolean")) {
+                        throw new Error("技能统计响应不完整，请重新刷新市场");
+                    }
                     mergeSkillMetrics(body.items);
-                    setSkillMetricNote(body.errors?.length
-                        ? {failed:true,message:`本页 ${body.errors.length} 项统计更新失败，保留上次数字，可稍后刷新重试。`}
-                        : null);
+                    report(targets.filter(item=>body.items[item.id].metrics.stale).map(item=>({
+                        item, error:body.items[item.id].metrics.error || "来源未提供最新统计，请稍后重试"
+                    })));
                 } catch (error) {
-                    if (id === skillMetricRequest.current && listingId === skillMarketRequest.current.id) setSkillMetricNote({failed:true,message:`本页统计更新失败，保留已有数字：${String(error.message || error)}`});
+                    if (id !== skillMetricRequest.current || listingId !== skillMarketRequest.current.id) return;
+                    console.warn("[overall-mcp] 技能统计请求失败",ids,error);
+                    report(targets.map(item=>({item,error:String(error.message || error)})));
                 }
             }
 
@@ -7986,7 +8015,7 @@ function Section({ close }) {
                     space === "skill" && createElement("button", { key:"skill-sources","aria-label":"管理来源",title:"管理来源", type:"button", style:{...styles.textBtn,display:"inline-flex",alignItems:"center",gap:6,whiteSpace:"nowrap"},
                     disabled:walkActive && tab==="skillmarket", "aria-expanded":tab==="skillmarket" && (indexDetailsOpen || walkActive),
                     onClick:()=>{setIndexDetailsOpen(tab!=="skillmarket" || !indexDetailsOpen);setTab("skillmarket");}},
-                    createElement(UiIcon,{name:"database"}),createElement("span",{className:"omkt-directory-label"},"管理来源"),skillMarket?.index?.truncations?.length ? createElement("span",{className:"omkt-issues",title:"来源未收全"},skillMarket.index.truncations.length+" 项未收全") : skillMarket?.index?.stale ? createElement("span",{className:"omkt-issues",title:"索引已过期"},"已过期") : null),
+                    createElement(UiIcon,{name:"database"}),createElement("span",{className:"omkt-directory-label"},"管理来源"),skillMarket?.index?.truncations?.length ? createElement("span",{className:"omkt-issues",title:"来源未收全"},skillMarket.index.truncations.length+" 个范围未收全") : skillMarket?.index?.stale ? createElement("span",{className:"omkt-issues",title:"索引已过期"},"已过期") : null),
                 space === "mcp" && createElement("button", { key: "directory", type: "button", "aria-label": "管理目录源", title: "管理目录源", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, minHeight: 34, flexShrink: 0, whiteSpace: "nowrap" }, onClick: () => { if(tab!=="market")setTab("market"); setCatalogDetailsOpen(!catalogDetailsOpen || tab!=="market"); setSourcesOpen(!catalogDetailsOpen || tab!=="market"); } }, [createElement(UiIcon, { key: "icon", name: "database", size: 17 }), createElement("span", { key: "label", className: "omkt-directory-label" }, "管理来源"), tab==="market" && catalogIssues>0 ? createElement("span",{key:"warn-count",role:"status",className:"omkt-issues",title:"查看来源和统计异常"},catalogIssues+" 项异常") : null]),
                 ]),
                 createElement(UpdateCheckStatus, { key: "resource-check-"+space, onRetry:()=>checkUpdateScope(space), scope: space, state: updateChecks[space], onChange: openSkillChanges }),
@@ -8042,7 +8071,7 @@ function Section({ close }) {
                     skillsError ? createElement("div", { key: "scan-error", role: "alert", style: styles.error }, `技能列表读取失败，已安装状态可能尚未同步：${skillsError}`) : null,
                     skillMarket?.walkWriteError ? createElement("div", { key: "walk-write-error", role: "alert", style: styles.error }, skillMarket.walkWriteError) : null,
 					createElement(SkillMarket, {
-                        indexDetailsOpen,setIndexDetailsOpen, controls:{...skillControls,loadArtwork:loadRecommendationArtwork}, recommendations:skillPicks, updateActions:skillMarketActions, onChange:openSkillChanges, feedback:skillNote, metricNote:skillMetricNote,
+                        indexDetailsOpen,setIndexDetailsOpen, controls:{...skillControls,loadArtwork:loadRecommendationArtwork}, recommendations:skillPicks, updateActions:skillMarketActions, onChange:openSkillChanges, feedback:skillNote, metricNote:skillMetricNote, onRetryMetrics:(items,id)=>enrichSkillMetrics(items,true,id),
                         roots: skills?.roots, installRoot, onInstallRoot: setInstallRoot,
                         onBatch: items => setSkillBatch({ action: "install", root: installRoot, items,
                             destination: skills?.roots?.find(entry => entry.id === installRoot)?.dir || installRoot }),

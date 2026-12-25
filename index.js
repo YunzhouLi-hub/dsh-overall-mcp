@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.5.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "8fcfff80076898d508572132a09ec99ef860234a743b465b034c4be5f6cf6a7a") throw new Error("client/client.js does not match the host");
+    if (digest !== "f3da1d30c81e2295738907a0c0b26330b942f7f5b084a0e490b7d7cd5ecae2d4") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.5.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -7840,9 +7840,36 @@ function stripSingleRoot(files) {
   if (!files.some((file) => file.path === `${top}/SKILL.md`)) return files;
   return files.map((file) => ({ ...file, path: file.path.slice(top.length + 1) }));
 }
+var SkillhubIdentityError = class extends Error {
+};
+function skillhubPage(item) {
+  const page = skillSourcePage({ source: "skillhub", pageUrl: item.pageUrl });
+  return /^https:\/\/(?:skillhub\.cn\/skills\/[\w.-]+|clawhub\.ai\/[\w.-]+\/skills)\/[\w.-]+\/?$/.test(page) ? page.replace(/\/$/, "") : void 0;
+}
+function verifySkillhubPublisher(item, listing, download = false) {
+  const slug = item.install?.slug ?? item.slug ?? item.name;
+  const rows = listing.items.filter((row) => row.install?.slug === slug);
+  if (item.id && item.id !== "skillhub:" + slug) throw new SkillhubIdentityError("SkillHub \u6280\u80FD\u6807\u8BC6\u4E0E\u5B89\u88C5\u4FE1\u606F\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u6536\u5F55");
+  if (!rows.length) throw new SkillhubIdentityError("SkillHub \u641C\u7D22\u672A\u8FD4\u56DE\u8BE5\u6807\u8BC6\uFF0C\u8BF7\u6838\u5BF9\u6765\u6E90\u9875\u6216\u91CD\u65B0\u6536\u5F55");
+  const page = skillhubPage(item);
+  const matches = rows.filter((row) => (!item.owner || row.owner === item.owner) && (!page || skillhubPage(row) === page));
+  if (matches.length > 1 || download && rows.length > 1) {
+    throw new SkillhubIdentityError("SkillHub \u5B58\u5728\u540C\u540D\u6280\u80FD\uFF0C\u65E0\u6CD5\u552F\u4E00\u786E\u8BA4\u5F52\u5C5E\uFF0C\u8BF7\u6838\u5BF9\u6765\u6E90\u9875");
+  }
+  const match = matches[0];
+  const candidate = match ?? (rows.length === 1 ? rows[0] : void 0);
+  if (/^deleted_user_/i.test(candidate?.owner)) {
+    throw new SkillhubIdentityError("SkillHub \u5DF2\u5C06\u53D1\u5E03\u8005\u8D26\u53F7\u6807\u8BB0\u4E3A\u5220\u9664\uFF0C\u8BF7\u6838\u5BF9\u6765\u6E90\u9875");
+  }
+  if (!item.owner && !page) throw new SkillhubIdentityError("\u7F3A\u5C11\u53EF\u6838\u5BF9\u7684 SkillHub \u53D1\u5E03\u8005\u4FE1\u606F\uFF0C\u8BF7\u91CD\u65B0\u6536\u5F55");
+  if (!match) throw new SkillhubIdentityError("SkillHub \u53D1\u5E03\u8005\u6216\u6765\u6E90\u9875\u4E0E\u672C\u5730\u8BB0\u5F55\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u6838\u5BF9\u6765\u6E90\u9875\u540E\u91CD\u65B0\u6536\u5F55");
+  return match;
+}
 async function skillhubFiles(item, state) {
   const install = item.install ?? {};
   const slug = install.slug || item.name;
+  const listing = await loadSkillhub({ refresh: true, state, query: slug, limit: 100 });
+  verifySkillhubPublisher(item, listing, true);
   const response = await fetchWithTimeout(`${SKILLHUB_BASE}/api/v1/download?slug=${encodeURIComponent(slug)}`, {
     timeout: 6e4,
     fetchImpl: state.fetch
@@ -8121,9 +8148,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
               query: target.slug,
               limit: 100
             }));
-            const matches = listing.items.filter((item) => item.install?.slug === target.slug && item.pageUrl === target.pageUrl);
-            if (matches.length !== 1) throw new Error("SkillHub \u672A\u8FD4\u56DE\u552F\u4E00\u4E14\u53D1\u5E03\u8005\u5339\u914D\u7684\u6280\u80FD");
-            version = matches[0].version;
+            version = verifySkillhubPublisher(target, listing).version;
           }
           const latest = publishedVersion(version);
           if (!latest) throw new Error("\u4E0A\u6E38\u672A\u8FD4\u56DE\u53EF\u6BD4\u8F83\u7684\u7248\u672C\u53F7");
@@ -8156,14 +8181,14 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
   const metricCooldown = /* @__PURE__ */ new Map();
   let metricAuth = metricsAuthKey();
   const METRIC_TTL_MS = 5 * 6e4;
-  const metricIdentity = (item) => JSON.stringify([item.source, item.owner ?? "", item.install?.owner ?? "", item.install?.repo ?? "", item.install?.slug ?? item.name, item.install?.version]);
+  const metricIdentity = (item) => JSON.stringify([item.source, item.source === "skillhub" ? skillhubPage(item) : null, item.owner ?? "", item.install?.owner ?? "", item.install?.repo ?? "", item.install?.slug ?? item.name, item.install?.version]);
   let metricsRevision = 0;
   function applyMetrics(items) {
     const metricCache = counters.cache;
     if (!metricCache.size) return items;
     return items.map((item) => {
       const saved = metricCache.get(item.id);
-      return saved && saved.identity === metricIdentity(item) ? { ...item, ...saved.values, metrics: { at: saved.at, stale: Boolean(saved.error) || Date.now() - Date.parse(saved.at) >= METRIC_TTL_MS, ...saved.error ? { error: saved.error } : {} } } : item;
+      return saved && saved.identity === metricIdentity(item) ? { ...item, ...saved.values, metrics: { at: saved.at, stale: Boolean(saved.error) || Date.now() - Date.parse(saved.at) >= METRIC_TTL_MS, ...saved.error ? { error: saved.error } : {}, ...saved.blocked ? { blocked: true } : {} } } : item;
     });
   }
   async function metrics({ items = [], refresh = false } = {}) {
@@ -8205,10 +8230,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
             artwork = clawHubArtwork(body, item.install?.version);
           } else if (item.source === "skillhub") {
             const listing = await loadSkillhub({ refresh: true, state: { ...state, fetch: fetchImpl2 }, query: item.install?.slug || item.name, limit: 100 });
-            const matches = listing.items.filter((row) => row.id === item.id && (!item.owner || row.owner === item.owner));
-            if (matches.length > 1) throw new Error("\u6765\u6E90\u5B58\u5728\u540C\u540D\u6280\u80FD\uFF0C\u65E0\u6CD5\u53EF\u9760\u786E\u8BA4\u7EDF\u8BA1\u5F52\u5C5E");
-            const match = matches[0];
-            if (!match) throw new Error("\u6765\u6E90\u672A\u8FD4\u56DE\u8BE5\u6280\u80FD\u7684\u6700\u65B0\u7EDF\u8BA1");
+            const match = verifySkillhubPublisher(item, listing);
             raw = match;
             artwork = skillArtwork(match);
           } else {
@@ -8244,15 +8266,16 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
           if (error.rateLimited && metricRevision.get(item.id) === revision && (item.source !== "github" || metricsAuthKey() === batchAuth)) metricCooldown.set(item.source, error.retryAt ?? Date.now() + 6e4);
           const latest = metricCache.get(item.id);
           const current = latest?.identity === identity ? latest : saved;
+          const blocked = error instanceof SkillhubIdentityError || current?.blocked === true;
           if (metricRevision.get(item.id) === revision) {
             metricsRevision++;
-            metricCache.set(item.id, { values: current?.values ?? {}, identity, at: current?.at ?? item.lastSeen ?? null, error: String(error.message ?? error) });
+            metricCache.set(item.id, { values: current?.values ?? {}, identity, at: current?.at ?? item.lastSeen ?? null, blocked, error: String(error.message ?? error) });
             while (metricCache.size > 2e3) {
               const oldest = metricCache.keys().next().value;
               metricCache.delete(oldest);
             }
           }
-          results[item.id] = { ...current?.values, metrics: { at: current?.at ?? item.lastSeen ?? null, stale: true, error: String(error.message ?? error) } };
+          results[item.id] = { ...current?.values, metrics: { at: current?.at ?? item.lastSeen ?? null, stale: true, ...blocked ? { blocked } : {}, error: String(error.message ?? error) } };
         } finally {
           if (metricRevision.get(item.id) === revision) metricRevision.delete(item.id);
         }
@@ -8413,7 +8436,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
     return metricsRevision;
   }, checkInstalledUpdates, sources: SKILL_MARKET_SOURCES };
 }
-var _internal = { skillhubItem, clawhubItem, frontmatter: parseFrontmatter, parseRepoRef };
+var _internal = { verifySkillhubPublisher, skillhubItem, clawhubItem, frontmatter: parseFrontmatter, parseRepoRef };
 
 // lib/skill-index.js
 var { skillhubItem: skillhubItem2, clawhubItem: clawhubItem2 } = _internal;

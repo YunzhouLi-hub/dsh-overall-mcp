@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { clawHubArtwork, githubSkillDirectories, createSkillMarket, SKILL_MARKET_SOURCES, SKILL_MARKET_LABELS } from '../lib/skill-market.js';
+import { _internal, clawHubArtwork, githubSkillDirectories, createSkillMarket, SKILL_MARKET_SOURCES, SKILL_MARKET_LABELS } from '../lib/skill-market.js';
 import { readSkills } from '../lib/skills.js';
 
 test('ClawHub 图标只取匹配版本的技能头部、一级标题和可信发布者头像，落盘后仍可读取', async t => {
@@ -566,15 +566,30 @@ test('a skillhub query turns the listing into a search', async () => {
 	assert.match(fetchImpl.calls[0].url, /keyword=pdf/);
 });
 
+test('SkillHub 同时核对发布者、规范化来源页和技能标识，拒绝已删除、未命中及歧义下载', () => {
+	const { skillhubItem, verifySkillhubPublisher } = _internal;
+	const item = { id:'skillhub:report', owner:'old', name:'报告', pageUrl:'https://api.skillhub.cn/team/report', install:{slug:'report'} };
+	const row = skillhubItem({slug:'report', ownerName:'old', homepage:item.pageUrl});
+	const check = (...items) => verifySkillhubPublisher(item, {items}, true);
+	assert.equal(check(row), row);
+	assert.throws(()=>check(), /未返回该标识/);
+	assert.throws(()=>check({...row,owner:'new'}), /不一致/);
+	assert.throws(()=>check({...row,pageUrl:'https://skillhub.cn/skills/new/report'}), /不一致/);
+	assert.throws(()=>check({...row,owner:'deleted_user_12'}), /标记为删除/);
+	assert.throws(()=>check(row,{...row,owner:'new'}), /同名技能/);
+	assert.throws(()=>verifySkillhubPublisher({...item,owner:null,pageUrl:null},{items:[row]}), /缺少可核对/);
+});
+
 test('a skillhub archive without SKILL.md is refused instead of written', async () => {
 	const fetchImpl = fakeFetch([
+		['api.skillhub.cn/api/skills?', () => json({ data: { skills: [{slug:'ghost',ownerName:'team'}], total:1 } })],
 		['api.skillhub.cn/api/v1/download?slug=ghost', () => new Response(skillZip([['README.md', '# nothing\n']]), { status: 200 })],
 	]);
 	const market = createSkillMarket({ fetchImpl });
 	const item = {
 		id: 'skillhub:ghost',
 		source: 'skillhub',
-		name: 'ghost',
+		name: 'ghost', owner: 'team',
 		installable: true,
 		install: { kind: 'skillhub-zip', slug: 'ghost' },
 	};
