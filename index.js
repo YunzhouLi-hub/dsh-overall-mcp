@@ -3304,6 +3304,11 @@ function mergeItems(collected) {
   }
   return [...byKey.values()];
 }
+function catalogSourceQuery(id, query, githubIndex) {
+  if (id === "official-registry" || id === "smithery") return query;
+  if (id === "github-mcp" && githubIndex?.rows?.length) return query;
+  return "";
+}
 async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 100, source = "", customSources = [], cache, force = false, preferCache = false, ...opts } = {}) {
   const censusView = source === CENSUS_SOURCE;
   const ids = source ? [censusView ? "github-mcp" : source] : [...CATALOG_SOURCES, ...(customSources ?? []).map((s) => s.id)];
@@ -3312,20 +3317,25 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
   const priority = new Set(firstScreen ? previewIds : []);
   let revalidate = false;
   const settled = await Promise.allSettled(ids.map(async (id) => {
-    const key = `${id}|${query}|${perSource}${censusView ? "|census" : ""}`;
+    const sourceQuery = catalogSourceQuery(id, query, opts.githubIndex);
+    const key = `${id}|${sourceQuery}|${perSource}${censusView ? "|census" : ""}`;
     const active2 = !force && cache?.pendingSource?.(key);
-    if (active2) return active2;
+    if (active2 && (!preferCache || censusView)) return active2;
     const hit = force ? void 0 : cache?.sourceResult(key);
-    if (hit !== void 0) return { items: hit.items, at: hit.at, cached: true, stale: false, notModified: 0, note: hit.note, index: hit.index, dataAt: hit.dataAt };
-    if (preview && !(id === "github-mcp" && opts.githubIndex?.rows?.length)) {
-      revalidate = true;
+    if (hit) {
+      if (active2) revalidate = true;
+      return { ...hit, cached: true, stale: false, notModified: 0 };
+    }
+    if (active2 || preview && !(id === "github-mcp" && opts.githubIndex?.rows?.length)) {
       const old = cache.sourceResult(key, { fresh: false });
+      if (!old && !preview) return active2;
+      revalidate = true;
       return { ...old, items: old?.items ?? [], at: old?.at ?? Date.now(), cached: Boolean(old), stale: true, notModified: 0 };
     }
     const load = async (transport) => {
       const before = cache?.stats().notModified ?? 0;
       try {
-        const [, items2, meta] = await runSource(id, { ...opts, query, perSource, cache: transport, customSources, indexOnly: censusView });
+        const [, items2, meta] = await runSource(id, { ...opts, query: sourceQuery, perSource, cache: transport, customSources, indexOnly: censusView });
         const at = Date.now();
         const notModified = (cache?.stats().notModified ?? 0) - before;
         return {
@@ -3340,7 +3350,7 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
           transient: meta?.transient === true
         };
       } catch (err) {
-        const fallback = cache?.sourceResult(key, { fresh: false }) ?? (query && !censusView ? cache?.sourceResult(id + "||" + perSource, { fresh: false }) : void 0);
+        const fallback = cache?.sourceResult(key, { fresh: false }) ?? (sourceQuery && !censusView ? cache?.sourceResult(id + "||" + perSource, { fresh: false }) : void 0);
         if (fallback === void 0) throw err;
         return {
           items: fallback.items,
@@ -13521,11 +13531,11 @@ async function apply(ctx) {
       githubWalk
     });
     if (epoch !== marketEpoch) throw Object.assign(new Error("GitHub \u8D26\u53F7\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u76EE\u5F55"), { status: 409 });
-    const records = Object.values(result.sources);
-    if (!q && !censusView && !result.revalidate && !result.superseded && stamp2 === githubIndexStamp && revision === catalogDisk.generation && records.some((row) => row.error ? row.stale : !row.cached)) {
+    const directoryChanged = Object.entries(result.sources).some(([id, row]) => !catalogSourceQuery(id, q, githubIndex) && (row.error ? row.stale : !row.cached));
+    if (!censusView && !result.revalidate && !result.superseded && directoryChanged && stamp2 === githubIndexStamp && revision === catalogDisk.generation) {
       const entries = directoryEntries(cache);
       directoryGithubStamp = stamp2;
-      directoryTotal = source ? void 0 : result.total;
+      directoryTotal = source || q ? void 0 : result.total;
       if (entries.length) await catalogDisk.write(revision, { entries, total: directoryTotal, scope: directoryScope(), githubStamp: stamp2, account: marketAccount });
     }
     const expiresAt = result.errors.length || q || censusView ? Date.now() + 6e4 : Math.min(...Object.keys(result.sources).map((id) => (cache.sourceResult(id + "||100", { fresh: false })?.at ?? 0) + CATALOG_TTL));

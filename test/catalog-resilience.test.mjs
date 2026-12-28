@@ -279,9 +279,9 @@ async function delayedCatalog(t, failRefresh = false) {
   return { cache, source, url, read, arrived: once(service, 'request'), release: () => release(), calls: () => calls };
 }
 
-test('搜索与刷新使用不同目录键时，共用 URL 的响应和 ETag 保持一致', async t => {
+test('不同目录容量共用 URL 时，迟到的响应不能覆盖正文和 ETag', async t => {
   const { cache, url, read, arrived, release } = await delayedCatalog(t);
-  const older = read({ query: 'first' });
+  const older = read({ query: 'first', perSource: 50 });
   await arrived;
   assert.equal((await read({ force: true })).items[0].title, 'second');
   release();
@@ -391,4 +391,61 @@ test('刷新失败后重启仍保留最近一次错误，不将未到期的旧�
   assert.equal(result.sources[source].stale, true);
   assert.match(result.errors[0].message, /404/);
   assert.ok(result.revalidate);
+});
+
+test('后台刷新被阻塞时，预览先返回已有条目，后续读取复用刷新', async t => {
+  for (const at of [1, Date.now()]) {
+    const { source, cache, read, arrived, release, calls } = await delayedCatalog(t);
+    cache.storeSourceResult(source + '||100', { at, items: [{ source, id: 'cached', title: 'cached' }] });
+    const fresh = at !== 1;
+    const background = read({ force: fresh });
+    await arrived;
+    const waiting = read();
+    const preview = read({ preferCache: true });
+    let timer;
+    try {
+      const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('预览在等待网络响应')), 750);
+      });
+      const result = await Promise.race([preview, deadline]);
+      assert.equal(result.items[0].title, 'cached');
+      assert.equal(result.sources[source].cached, true);
+      assert.equal(result.sources[source].stale, !fresh);
+      assert.equal(result.revalidate, true);
+    } finally {
+      clearTimeout(timer);
+      release();
+      await Promise.all([background, waiting, preview]);
+    }
+    assert.equal((await waiting).items[0].title, 'first');
+    assert.equal((await read({ preferCache: true })).items[0].title, 'first');
+    assert.equal(calls(), 1);
+  }
+});
+
+test('目录刷新后迟到的搜索和重复搜索都使用新数据', async t => {
+  const { read, arrived, release, calls } = await delayedCatalog(t);
+  const search = read({ query: 'first' });
+  await arrived;
+  try {
+    assert.equal((await read({ force: true })).items[0].title, 'second');
+  } finally {
+    release();
+  }
+  assert.deepEqual((await search).items, []);
+  assert.deepEqual((await read({ query: 'first' })).items, []);
+  assert.equal((await read({ query: 'second' })).items[0].title, 'second');
+  assert.equal(calls(), 2);
+});
+
+test('已完成的本地搜索在目录更新后不再命中旧列表', async t => {
+  const { read, arrived, release, calls } = await delayedCatalog(t);
+  const initial = read({ query: 'first' });
+  await arrived;
+  release();
+  assert.equal((await initial).items[0].title, 'first');
+  assert.equal((await read({ force: true })).items[0].title, 'second');
+  assert.deepEqual((await read({ query: 'first' })).items, []);
+  assert.equal((await read({ query: 'second' })).items[0].title, 'second');
+  assert.equal(calls(), 2);
 });
