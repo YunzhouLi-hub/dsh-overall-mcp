@@ -364,6 +364,7 @@ window.__ModuleLoader__.load({
 			// last row of cards off the pager; `minWidth: 0` keeps the multicol
 			// from widening the column (see `page`).
 			marketScroll: {
+                overflowAnchor: "none",
 				flex: "1 1 auto", flexShrink: 1, minHeight: 0, overflowY: "auto",
 				minWidth: 0, paddingBottom: 4,
 			},
@@ -1730,8 +1731,8 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
                 symbolTitle:symbol ? (declared ? item.lucide : "技能图标") : undefined, ownerAvatar:item.ownerAvatar });
         }
 
-        function useMarketControls(resetPage, preferences) {
-            const [state, setState] = useState({ layout:"grid", status:"all", history:[] });
+        function useMarketControls(resetPage, preferences, saved) {
+            const [state, setState] = useState(saved ?? { layout:"grid", status:"all", history:[] });
             return {
                 ...state, preferences,
                 change(patch) {
@@ -4358,7 +4359,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 				style: styles.outlineBtn, disabled: busy, onClick: () => onInstall(item) }, busy ? "读取中…" : "查看技能");
 		}
 
-        function StorageDialog({ onClose }) {
+        function StorageDialog({ onClose, onClearMarkets }) {
             const modal = useRef(null);
             const pending = useRef(false);
             const [report, setReport] = useState(null);
@@ -4371,10 +4372,18 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             async function run(action) {
                 if (pending.current) return;
                 pending.current = true;
-                setBusy({ scan: "正在扫描…", clean: "正在清理…", cache: "正在释放…" }[action]);
+                setBusy({ scan: "正在扫描…", clean: "正在清理…", cache: "正在释放…", markets: "正在清除市场缓存…" }[action]);
                 setNotice("");
                 setError("");
                 try {
+                    if (action === "markets") {
+                        const result = await api("/storage/market-cache", { method: "POST", body: JSON.stringify({ confirm: true }) });
+                        if (!result.markets || !result.cache) throw new Error("宿主未返回市场缓存状态");
+                        onClearMarkets();
+                        setReport({ ...report, markets: result.markets, cache: result.cache });
+                        setNotice("市场缓存已清除，索引和备份已保留。下次进入市场时重新加载。");
+                        return;
+                    }
                     if (action === "cache") {
                         const result = await api("/storage/cache", { method: "POST", body: JSON.stringify({ confirm: true }) });
                         if (!result.cache || !result.before) throw new Error("宿主未返回缓存状态");
@@ -4445,6 +4454,12 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                         button("cache", "释放内存缓存", () => run("cache"), report.walking || !(report.cache.entries || report.cache.indexRows)),
                     ]),
                     detail("memory-detail", "Skill 索引已加载 " + report.cache.indexRows + " 行。释放后按需重新加载，磁盘文件保留。"),
+                    report.markets && createElement("div", { key: "markets", style: line }, [
+                        createElement("strong", { key: "count" }, "市场缓存 · " + sum(Object.values(report.markets))),
+                        button("markets", "清除市场缓存", () => run("markets"), !Object.values(report.markets).some(row => row.bytes || row.error)),
+                    ]),
+                    ...Object.entries(report.markets ?? {}).map(([key,row]) => detail("market-" + key,
+                        (key === "mcp" ? "MCP" : "Skill") + " · " + (row.updatedAt ? byteText(row.bytes) + " · 更新于 " + new Date(row.updatedAt).toLocaleString() : "暂无缓存") + (row.error ? " · " + row.error : ""))),
                     createElement("h3", { key: "disk", style: { fontSize: 15, margin: "18px 0 4px" } }, "索引与备份"),
                     detail("policy", "只可清理超过 " + report.retentionDays + " 天的历史备份，始终保留最新一份。"),
                     locked ? detail("locked", report.walking ? "正在收录，结束后请重新扫描。" : "索引异常，请先修复。") : null,
@@ -4869,7 +4884,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			const searching = String(appliedQuery ?? "").trim().length > 0;
 			const pageCount = Math.max(1, Math.ceil((paging?.matched ?? items.length) / pageSize));
 			const safePage = paging ? Math.floor(paging.offset / paging.limit) : Math.min(page, pageCount - 1);
-			const rows = busy || error ? [] : paging ? items : items.slice(safePage * pageSize, (safePage + 1) * pageSize);
+			const rows = paging ? items : items.slice(safePage * pageSize, (safePage + 1) * pageSize);
             const [detailId, setDetailId] = useState(null);
             const detail = rows.find(item=>item.id===detailId) || data?.recommendationCandidates?.find(item=>item.id===detailId);
             const preferences = controls.preferences;
@@ -4878,7 +4893,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             const actions = new Map((updateActions || []).map(row=>[row.marketId,row]));
             const canUpdate = item => installedIds.includes(item.id) && actions.get(item.id)?.canUpdate;
             const filtered = rows.filter(item=>includesState(controls.status,installedIds.includes(item.id),canUpdate(item)));
-            const showPicks = !busy && !error && safePage===0 && !searching && category==="all" && sort==="default" && controls.layout==="grid" && controls.status==="all";
+            const showPicks = safePage===0 && !searching && category==="all" && sort==="default" && controls.layout==="grid" && controls.status==="all";
             const batchItems = filtered.filter(item => item.installable && !item.metrics?.blocked && !item.browseRepository && !installedIds.includes(item.id));
 			const cardFor = (item) => createElement(SkillMarketCard, {
 				key: item.id,
@@ -5021,7 +5036,8 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                         createElement("pre", { key: "raw", style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 120, overflow: "auto", fontSize: 12, margin: "6px 0" } }, String(row.error)),
                     ]),
                 ])),
-                busy ? createElement("div", { key: "l", style: styles.message }, "正在加载技能…") : null,
+                data?.cacheError ? createElement("div", { key: "cache-error", role:"alert", style: styles.error }, data.cacheError) : null,
+                busy ? createElement("div", { key: "l", style: styles.message }, data ? "正在后台更新技能…" : "正在加载技能…") : null,
                 ]),
                 feedback || metricNote ? createElement("div", { key: "feedback", style: { display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 8, overflowWrap: "anywhere" } }, [
                     feedback ? createElement("span", { key: "note", role: "status", style: styles.message }, feedback) : null,
@@ -5052,7 +5068,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 				// it from page 2 onwards (and after any search), making rows past
 				// the first page unreachable. Gate on "there is more than one page"
 				// instead, which is true for both the index and the live path.
-                data && !busy && !error ? createElement(PageFooter, { key: "pager", page: safePage, pageCount, pageSize, onPage, onPageSize, marketplace:true, note: `${compactCount(paging?.matched ?? items.length)+" 个匹配 · "}${sources.length} 个来源 · ${indexed ? "本地索引" : "实时目录"}` }) : null,
+                data ? createElement(PageFooter, { key: "pager", page: safePage, pageCount, pageSize, onPage, onPageSize, marketplace:true, note: `${compactCount(paging?.matched ?? items.length)+" 个匹配 · "}${sources.length} 个来源 · ${indexed ? "本地索引" : "实时目录"}` }) : null,
 
 			]);
 		}
@@ -5587,7 +5603,9 @@ function CallsPanel({ space, data, error, busy, range, onRange, merge, onMerge, 
 
 		// Space classes remain selection hooks for theme, keyboard and layout checks.
 const spaceClasses = (base, which) => `${base} ${base}-${which}`;
-function Section({ close }) {
+let marketSession = {};
+        function Section({ close }) {
+            const restored = marketSession;
 			ensureStyles();
 			const [tab, setTab] = useState("registry");
 
@@ -5657,14 +5675,14 @@ function Section({ close }) {
 			const installingRef = useRef(null);
 
 			// ---- market tab state ----
-			const [market, setMarket] = useState(null);
+			const [market, setMarket] = useState(restored.market ?? null);
 			const [marketBusy, setMarketBusy] = useState(false);
 			const [marketError, setMarketError] = useState("");
-			const [marketQuery, setMarketQuery] = useState("");
-			const [marketAppliedQuery, setMarketAppliedQuery] = useState("");
-			const marketRequest = useRef({ id: 0, filters: { query: "", source: "" } });
-			const [marketSource, setMarketSource] = useState("");
-			const [marketAt, setMarketAt] = useState("");
+			const [marketQuery, setMarketQuery] = useState(restored.marketQuery ?? "");
+			const [marketAppliedQuery, setMarketAppliedQuery] = useState(restored.marketAppliedQuery ?? "");
+			const marketRequest = useRef({ id: 0, filters: restored.catalogFilters ?? { query: "", source: "" } });
+			const [marketSource, setMarketSource] = useState(restored.marketSource ?? "");
+			const [marketAt, setMarketAt] = useState(restored.marketAt ?? "");
 			// ---- user-added catalogue sources ----
 			// The five built-in sources are compiled in; these are the ones the
 			// user points at (`$DSH_HOME/overall-mcp/sources.json`). `null` means
@@ -5692,18 +5710,18 @@ function Section({ close }) {
 			// "no images" and "could not ask" would otherwise look identical.
 			const [mediaFailures, setMediaFailures] = useState([]);
 			const [starNote, setStarNote] = useState("");
-			const [marketSort, setMarketSort] = useState("default");
-			const [marketGroup, setMarketGroup] = useState("");
+			const [marketSort, setMarketSort] = useState(restored.marketSort ?? "default");
+			const [marketGroup, setMarketGroup] = useState(restored.marketGroup ?? "");
 			// 「仅看收藏」: a view filter over the loaded listing, plus the host's
 			// own total so the page can say when the filter is hiding entries
 			// rather than the set being empty. `favTotal` stays null until asked —
 			// one small request, only when the user turns the filter on.
-			const [favOnly, setFavOnly] = useState(false);
-			const [favTotal, setFavTotal] = useState(null);
-			const [marketPage, setMarketPage] = useState(0);
-			const [selectedPageSize, setPageSize] = useState(null);
+			const [favOnly, setFavOnly] = useState(restored.favOnly ?? false);
+			const [favTotal, setFavTotal] = useState(restored.favTotal ?? null);
+			const [marketPage, setMarketPage] = useState(restored.marketPage ?? 0);
+			const [selectedPageSize, setPageSize] = useState(restored.selectedPageSize ?? null);
 
-            const scrollPositions = useRef(new Map());
+            const scrollPositions = useRef(restored.scroll ?? new Map());
 			const [detail, setDetail] = useState(null);
             const [updateChecks, setUpdateChecks] = useState({});
             const [reminder, setReminder] = useState(null);
@@ -5770,20 +5788,20 @@ function Section({ close }) {
 			// between the click and the confirmation.
 			const [skillRemove, setSkillRemove] = useState(null);
 			const [skillRemoving, setSkillRemoving] = useState(false);
-			const [skillMarket, setSkillMarket] = useState(null);
+			const [skillMarket, setSkillMarket] = useState(restored.skillMarket ?? null);
 			const [skillMarketError, setSkillMarketError] = useState("");
 			const [skillMarketBusy, setSkillMarketBusy] = useState(false);
-			const [skillMarketQuery, setSkillMarketQuery] = useState("");
-            const [skillMarketSort, setSkillMarketSort] = useState("default");
-			const [skillMarketSource, setSkillMarketSource] = useState("all");
-			const [skillMarketCategory, setSkillMarketCategory] = useState("all");
-			const skillMarketRequest = useRef({ id: 0, filters: { query: "", source: "all", category: "all", sort: "default", limit: 20, offset: 0 } });
-			const [skillMarketAppliedQuery, setSkillMarketAppliedQuery] = useState("");
+			const [skillMarketQuery, setSkillMarketQuery] = useState(restored.skillMarketQuery ?? "");
+            const [skillMarketSort, setSkillMarketSort] = useState(restored.skillMarketSort ?? "default");
+			const [skillMarketSource, setSkillMarketSource] = useState(restored.skillMarketSource ?? "all");
+			const [skillMarketCategory, setSkillMarketCategory] = useState(restored.skillMarketCategory ?? "all");
+			const skillMarketRequest = useRef({ id: 0, filters: restored.skillFilters ?? { query: "", source: "all", category: "all", sort: "default", limit: 20, offset: 0 } });
+			const [skillMarketAppliedQuery, setSkillMarketAppliedQuery] = useState(restored.skillMarketAppliedQuery ?? "");
 		// Market paging lives here rather than inside SkillMarket: that component is
 		// rendered as a child element, and a hook declared there would be attributed
 		// to the enclosing frame.
-		const [skillMarketPage, setSkillMarketPage] = useState(0);
-		const [skillMarketPageSize, setSkillMarketPageSize] = useState(20);
+		const [skillMarketPage, setSkillMarketPage] = useState(restored.skillMarketPage ?? 0);
+		const [skillMarketPageSize, setSkillMarketPageSize] = useState(restored.skillMarketPageSize ?? 20);
 			const [skillMarketInstalling, setSkillMarketInstalling] = useState("");
 			const [storageOpen, setStorageOpen] = useState(false);
 			const [skillBatch, setSkillBatch] = useState(null);
@@ -5796,8 +5814,23 @@ function Section({ close }) {
             const mcpPrefs = usePreferences("mcp",space==="mcp" && tab==="market",market?.recommendationsSupported);
             const [indexDetailsOpen,setIndexDetailsOpen] = useState(false);
             const skillPrefs = usePreferences("skill",space==="skill" && tab==="skillmarket",skillMarket?.recommendationsSupported);
-            const mcpControls = useMarketControls(setMarketPage,mcpPrefs);
-            const skillControls = useMarketControls(null,skillPrefs);
+            const mcpControls = useMarketControls(setMarketPage,mcpPrefs,restored.mcpControls);
+            const skillControls = useMarketControls(null,skillPrefs,restored.skillControls);
+            const session = useRef(null);
+            useEffect(() => {
+                const controls = ({ layout, status, history }) => ({ layout, status, history });
+                session.current = {
+                    market, marketQuery, marketAppliedQuery, marketSource, marketAt, marketSort, marketGroup,
+                    favOnly, favTotal, marketPage, selectedPageSize, scroll: scrollPositions.current,
+                    skillMarket, skillMarketQuery, skillMarketSort, skillMarketSource, skillMarketCategory,
+                    skillMarketAppliedQuery, skillMarketPage, skillMarketPageSize,
+                    mcpControls: controls(mcpControls), skillControls: controls(skillControls),
+                    catalogFilters: { source: marketSource, query: marketAppliedQuery },
+                    skillFilters: { source: skillMarketSource, category: skillMarketCategory, sort: skillMarketSort,
+                        query: skillMarketAppliedQuery, limit: skillMarketPageSize, offset: skillMarketPage * skillMarketPageSize },
+                };
+            });
+            useEffect(() => () => { marketSession = session.current ?? {}; }, []);
             const skillCandidates = skillMarket?.recommendationCandidates ?? skillMarket?.items;
             const skillPicks = useMemo(()=>rankRecommendations("skill",skillCandidates ?? [],skillPrefs.profile,
                 [...(skills?.skills ?? []),...(skills?.copies ?? [])],skillMarketInstalled,Date.now()),[skillCandidates,skillPrefs.profile,skills,skillMarketInstalled]);
@@ -5946,7 +5979,17 @@ function Section({ close }) {
 				// route that changed shape) used to reach `.map()` on the next render
 				// and blank the page. The list is the page's spine: keep it an array.
 				setUsageSupported(body?.usageSupported === true);
-                setServers(keepSessionHealth(Array.isArray(body?.servers) ? body.servers : []));
+                const rows = keepSessionHealth(Array.isArray(body?.servers) ? body.servers : []);
+                setServers(rows);
+                const installed = new Map(rows.filter(row => !row.orphan).map(row => [JSON.stringify([row.source, row.name]), row]));
+                const sync = item => {
+                    if (!item?.proposedName) return item;
+                    const row = installed.get(JSON.stringify(["catalog:" + item.source, item.proposedName]));
+                    const match = Boolean(row && (!row.catalogId || row.catalogId === item.id));
+                    return match === item.installed ? item : { ...item, installed: match };
+                };
+                setMarket(previous => previous && ({ ...previous, items: previous.items.map(sync) }));
+                setDetail(sync);
 				setRegistryError(typeof body.registryError === "string" ? body.registryError : "");
 				return body.servers;
 			}
@@ -5984,17 +6027,20 @@ function Section({ close }) {
 			 * Four upstreams are asked at once and each answers for itself: a dead
 			 * one comes back as that source's `error` while the others still list.
 			 */
-			async function loadSkillMarket({ refresh = false, ...over } = {}) {
+			async function loadSkillMarket({ refresh = false, background = false, ...over } = {}) {
 				const state = skillMarketRequest.current;
 				const id = ++state.id;
-				const filters = state.filters = { ...state.filters, ...over };
+				const changed = Object.keys(over).some(key => state.filters[key] !== over[key]);
+                if (changed) setSkillMarket(null);
+                const filters = state.filters = { ...state.filters, ...over };
 				setSkillMarketBusy(true);
 				setSkillMarketError("");
                 setSkillMetricNote(null);
 				try {
-					const initial = id === 1 && !refresh && !Object.keys(over).length;
-					const body = await api("/skills/market", initial ? { method: "GET" } : {
-						method: "POST", body: JSON.stringify({ ...filters, refresh }),
+					const initial = id === 1 && !refresh && !background && !filters.query && filters.source === "all"
+                        && filters.category === "all" && filters.sort === "default" && filters.limit === 20 && !filters.offset;
+					const body = await api(initial ? "/skills/market?preferCache=1" : "/skills/market", initial ? { method: "GET" } : {
+						method: "POST", body: JSON.stringify({ ...filters, refresh, preferCache: !refresh && !background }),
 					});
 					if (id !== state.id) return;
 					if (!Array.isArray(body?.items)) throw new Error("Skill 市场返回了无效的列表");
@@ -6003,8 +6049,9 @@ function Section({ close }) {
 						setSkillMarketPage(Math.floor(body.paging.offset / body.paging.limit));
 					}
 					setSkillMarket(body);
-                    void enrichSkillMetrics(body.items, refresh, id);
+                    if (!body.revalidate) void enrichSkillMetrics(body.items, refresh, id);
 					setSkillMarketAppliedQuery(filters.query);
+                    if (body.revalidate && !background) return loadSkillMarket({ background: true });
 					if (!skillFullTouched.current) {
 						const recorded = body.index?.modes ?? {};
 						setSkillFullSel(Object.keys(recorded).filter(id => recorded[id] === "full"));
@@ -6651,6 +6698,12 @@ function Section({ close }) {
 				setSourceBusy(true); setSourceNote("");
 				try {
 					await api("/sources/remove", { method: "POST", body: JSON.stringify({ id }) });
+                    setMarket(null);
+                    setDetail(null);
+                    if (marketRequest.current.filters.source === id) {
+                        marketRequest.current.filters.source = "";
+                        setMarketSource("");
+                    }
 					// Its rows must not come back from the listing this page already
 					// holds, so the market is re-read rather than filtered here.
 					setCatalogSources((prev) => ({ ...(prev ?? {}), sources: (prev?.sources ?? []).filter((s) => s.id !== id) }));
@@ -6693,6 +6746,8 @@ function Section({ close }) {
 			async function loadMarket(options = {}) {
                 const state = marketRequest.current;
                 const id = ++state.id;
+                if ((options.source ?? state.filters.source) !== state.filters.source ||
+                    (options.query ?? state.filters.query) !== state.filters.query) setMarket(null);
                 const filters = state.filters = {
                     query: options.query ?? state.filters.query,
                     source: options.source ?? state.filters.source,
@@ -6707,17 +6762,21 @@ function Section({ close }) {
 							query: filters.query,
 							source: filters.source,
 							limit: 10000,
-							refresh: options.refresh === true,
+                            preferCache: !options.refresh && !options.background,
+                            previewIds: !options.complete && !options.refresh && !options.background && !market && !filters.source && !filters.query
+                                ? [...editorialById.keys()] : undefined,
+                            refresh: options.refresh === true,
 						}),
 					});
                     if (id !== state.id) return;
                     if (!Array.isArray(body?.items)) throw new Error("连接器市场响应缺少 items 数组");
-                    setMarket({ ...body, listingRevision: id, metricsRefresh: options.refresh === true });
+                    const { servers: receivedServers, ...listing } = body;
+                    setMarket({ ...listing, listingRevision: id, metricsRefresh: options.refresh === true });
                     if (body.census?.walking) setHostStatus(prev => ({ ...prev, census: body.census }));
                     setDetail(previous => previous ? body.items.find(item => itemKeyOf(item) === itemKeyOf(previous)) ?? previous : null);
                     setMarketAppliedQuery(filters.query);
-					if (Array.isArray(body?.servers)) {
-						const received = keepSessionHealth(body.servers);
+					if (Array.isArray(receivedServers)) {
+                        const received = keepSessionHealth(receivedServers);
 						setServers(previous => previous ? previous.map(row => {
 							const next = received[row.slot];
 							if (!next || next.name !== row.name || next.source !== row.source) return row;
@@ -6730,7 +6789,9 @@ function Section({ close }) {
 					// source keeps the context that made them install.
 					if (options.keepPage !== true) setMarketPage(0);
 
-					askForInstallEvidence();
+                    if (body.firstScreen && !options.complete) return loadMarket({ complete: true, keepPage: true });
+                    if (body.revalidate && !options.background) return loadMarket({ background: true, keepPage: true });
+                    askForInstallEvidence();
 				} catch (err) {
 					if (id !== state.id) return;
 					const text = String(err.message || err);
@@ -6832,7 +6893,7 @@ function Section({ close }) {
 
             function mergeSkillMetrics(result) {
                 const update = rows => rows?.map(item => result[item.id] ? {...item,...result[item.id]} : item);
-                setSkillMarket(previous => ({...previous,items:update(previous.items),
+                setSkillMarket(previous => previous && ({...previous,items:update(previous.items),
                     recommendationCandidates:update(previous.recommendationCandidates)}));
             }
 
@@ -6998,15 +7059,16 @@ function Section({ close }) {
 				if (askedTab === "calls" || askedTab === "market" || askedTab === "registry" || askedTab === "skillmarket") setTab(askedTab);
 			}, []);
 
-			// The market lists itself the first time its tab is opened.
 			useEffect(() => {
-				if (tab === "market" && market === null && !marketBusy) loadMarket({});
-				if (tab === "skillmarket" && space === "skill" && skillMarket === null && !skillMarketBusy) {
-					loadSkillMarket({}).catch(() => {});
-				}
-			}, [tab, space]);
+                if (tab === "market" && !marketBusy && (!market || market.firstScreen || market.revalidate || market.expiresAt <= Date.now())) {
+                    void loadMarket({ keepPage: true, background: Boolean(market) });
+                }
+                if (tab === "skillmarket" && space === "skill" && !skillMarketBusy && (!skillMarket || skillMarket.revalidate || skillMarket.expiresAt <= Date.now())) {
+                    void loadSkillMarket({ background: Boolean(skillMarket) });
+                }
+            }, [tab, space]);
 
-			async function run(fn, okMessage) {
+            async function run(fn, okMessage) {
 				if (actionRef.current) return;
 				actionRef.current = true;
 				setBusy(true); setError(""); setMessage("");
@@ -7310,11 +7372,20 @@ function Section({ close }) {
 				scrollerRef.current = target;
 				const read = () => (target ? target.scrollTop
 					: (typeof window === "undefined" ? 0 : window.scrollY));
-				const location = [space, tab, tab === "market" ? marketPage : tab === "skillmarket" ? skillMarketPage : ""].join(":");
+				const context = tab === "market"
+                    ? [marketPage, marketAppliedQuery, marketSource, marketSort, marketGroup, favOnly, selectedPageSize, mcpControls.layout, mcpControls.status]
+                    : tab === "skillmarket" ? [skillMarketPage, skillMarketAppliedQuery, skillMarketSource, skillMarketSort, skillMarketCategory,
+                        skillMarketPageSize, skillControls.layout, skillControls.status] : [];
+                const location = JSON.stringify([space, tab, ...context]);
                 if (target && target.scrollHeight > target.clientHeight) target.scrollTop = scrollPositions.current.get(location) ?? 0;
                 const onScroll = () => {
                     const y = read();
-                    if (target && target.scrollHeight > target.clientHeight) scrollPositions.current.set(location, y);
+                    if (target && target.scrollHeight > target.clientHeight) {
+                        const positions = scrollPositions.current;
+                        positions.delete(location);
+                        positions.set(location, y);
+                        if (positions.size > 100) positions.delete(positions.keys().next().value);
+                    }
                     setShowTop(y > 400);
                 };
 				const host = target ?? (typeof window === "undefined" ? null : window);
@@ -7327,7 +7398,9 @@ function Section({ close }) {
 				// first render, so they belong in the deps. Only state declared above
 				// this effect may appear here — the memoized page slice is declared
 				// further down and would be in its temporal dead zone.
-			}, [space, tab, market, servers, skills, skillMarket, marketPage, skillMarketPage]);
+			}, [space, tab, market, servers, skills, skillMarket, marketPage, skillMarketPage, marketAppliedQuery, marketSource,
+                marketSort, marketGroup, favOnly, selectedPageSize, mcpControls.layout, mcpControls.status, skillMarketAppliedQuery,
+                skillMarketSource, skillMarketSort, skillMarketCategory, skillMarketPageSize, skillControls.layout, skillControls.status]);
 
 			function backToTop() {
 				const target = scrollerRef.current;
@@ -7512,11 +7585,9 @@ function Section({ close }) {
 				try {
 					const result = await api("/install", { method: "POST", timeoutMs: 300000, body: JSON.stringify({ item }) });
 					await refresh();
-					// The listing is rebuilt (the card must now read 已安装), but the
-					// page the reader installed from is kept: being thrown back to
-					// page 1 after every install made browsing a source a chore.
-					await loadMarket({ keepPage: true });
-					// A 200 with `connect.ok === false` means the row was written and
+					setMarket(previous => previous && ({ ...previous, items: previous.items.map(row =>
+                        itemKeyOf(row) === itemKeyOf(item) ? { ...row, localInstalls: (row.localInstalls ?? 0) + 1 } : row) }));
+                    // A 200 with `connect.ok === false` means the row was written and
 					// nothing mounted. Reporting 「已安装并连接」 for it was the one
 					// lie this panel told about its own work.
 					// A row that installed but declared a required setting opens its
@@ -8089,7 +8160,20 @@ function Section({ close }) {
                 space === "mcp" && createElement("button", { key: "directory", type: "button", "aria-label": "管理目录源", title: "管理目录源", style: { ...styles.textBtn, display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, minHeight: 34, flexShrink: 0, whiteSpace: "nowrap" }, onClick: () => { if(tab!=="market")setTab("market"); setCatalogDetailsOpen(!catalogDetailsOpen || tab!=="market"); setSourcesOpen(!catalogDetailsOpen || tab!=="market"); } }, [createElement(UiIcon, { key: "icon", name: "database", size: 17 }), createElement("span", { key: "label", className: "omkt-directory-label" }, "管理来源"), tab==="market" && catalogIssues>0 ? createElement("span",{key:"warn-count",role:"status",className:"omkt-issues",title:"查看来源和统计异常"},catalogIssues+" 项异常") : null]),
                 ]),
                 createElement(UpdateCheckStatus, { key: "resource-check-"+space, onRetry:()=>checkUpdateScope(space), scope: space, state: updateChecks[space], onChange: openSkillChanges }),
-                storageOpen ? createElement(StorageDialog, { key: "storage", onClose: () => setStorageOpen(false) }) : null,
+                storageOpen ? createElement(StorageDialog, { key: "storage", onClose: () => setStorageOpen(false), onClearMarkets: () => {
+                    marketSession = {};
+                    marketRequest.current.id++;
+                    skillMarketRequest.current.id++;
+                    setMarketBusy(false);
+                    setSkillMarketBusy(false);
+                    setMarketError("");
+                    setSkillMarketError("");
+                    setMarket(null);
+                    setSkillMarket(null);
+                    setDetail(null);
+                    scrollPositions.current.clear();
+                    if (tab === "market" || tab === "skillmarket") setTab(space === "mcp" ? "registry" : "skillregistry");
+                } }) : null,
                 skillBatch ? createElement(SkillBatchDialog, { key: "skill-batch", batch: skillBatch, onClose: () => setSkillBatch(null),
                     onApply: applySkillItem, onFinish: finishSkillBatch }) : null,
 
@@ -8632,7 +8716,7 @@ function Section({ close }) {
                         createElement("button", { key: "sources", type: "button", style: { ...styles.textBtn, color: T.brand }, "aria-expanded": catalogDetailsOpen, onClick: () => {setCatalogDetailsOpen(false);setSourcesOpen(false)} }, "收起来源详情"),
                     ] }),
                     createElement(MarketToolbar, {
-                        key: "toolbar", controls:{...mcpControls,change:patch=>{if(patch.status) setMarketGroup("");if(patch.layout) setMarketPage(0);mcpControls.change(patch)}}, counts:new Map([["", scopedItems?.length ?? 0], ...groupOptions]), suggestions:marketItems?.slice(0,3).map(row=>row.title).filter(Boolean), query: marketQuery, onQuery: setMarketQuery, onSearch: () => loadMarket({ query: marketQuery }), busy: marketBusy,
+                        key: "toolbar", controls:{...mcpControls,change:patch=>{if(patch.status) setMarketGroup("");if(patch.layout) setMarketPage(0);mcpControls.change(patch)}}, counts:new Map([["", market?.firstScreen ? market.total : scopedItems?.length ?? 0], ...(market?.firstScreen ? [] : groupOptions)]), suggestions:marketItems?.slice(0,3).map(row=>row.title).filter(Boolean), query: marketQuery, onQuery: setMarketQuery, onSearch: () => loadMarket({ query: marketQuery }), busy: marketBusy,
                         source: marketSource, sources: marketSourceOptions.map(([value, label]) => [value, value ? label : "全部来源"]),
                         onSource: value => { setMarketSource(value); setMarketGroup(""); loadMarket({ source: value }); },
                         category: marketGroup, onCategory: value => { setMarketGroup(value); setMarketPage(0); },
@@ -8861,7 +8945,8 @@ function Section({ close }) {
 						? createElement("div", { key: "oldhost", style: styles.hint },
 							"分类功能需要新版宿主插件：请完全退出 DSH（桌面版注意托盘图标）后重新打开。")
 						: null,
-					marketBusy ? createElement("div", { key: "loading", style: styles.message }, "正在从市场拉取…") : null,
+					market?.cacheError ? createElement("div", { key: "cache-error", role:"alert", style: styles.error }, market.cacheError) : null,
+                    marketBusy ? createElement("div", { key: "loading", style: styles.message }, market?.firstScreen ? "正在读取完整目录…" : market ? "正在后台更新市场…" : "正在从市场拉取…") : null,
 					marketError ? createElement("div", { key: "err", style: styles.error }, marketError) : null,
 					market && market.errors && market.errors.length
 						? createElement("div", { key: "warn", hidden:!catalogDetailsOpen, role:"status", style: styles.hint,
@@ -8916,7 +9001,7 @@ function Section({ close }) {
 
 						: null,
 
-                    sortedItems ? createElement(PageFooter, { key: "pager", page: safePage, pageCount, pageSize, marketplace:true,
+                    sortedItems && !market.firstScreen ? createElement(PageFooter, { key: "pager", page: safePage, pageCount, pageSize, marketplace:true,
                         onPage: setMarketPage, onPageSize: value => { setPageSize(value); setMarketPage(0); }, note: "共 "+compactCount(sortedItems.length)+" 项",info: (marketAt ? `列表读取于 ${marketAt}${market?.cached ? "（缓存）" : ""}${market?.notModified > 0 ? ` · ${market.notModified} 源未变` : ""}` : "目录结果"),
                     }) : null,
 

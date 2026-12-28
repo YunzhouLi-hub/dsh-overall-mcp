@@ -5,7 +5,9 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fetchJson } from '../lib/catalog.js';
+import { createMarketCache, CATALOG_TTL } from '../lib/market-cache.js';
+import { createCatalogCache } from '../lib/catalog-cache.js';
+import { browseCatalog, fetchJson } from '../lib/catalog.js';
 import { crawlGithubRepos, indexDocumentOf, mergeIndexRows, needsGithubCrawl, readIndexDocument, resumeGithubWalk } from '../lib/github-index.js';
 
 async function registry(t, count) {
@@ -104,4 +106,70 @@ test('stopping a census aborts an active HTTP request without another attempt', 
   assert.deepEqual(pages, [1]);
   assert.equal(result.partial, '已中止');
   assert.equal(result.resume.cursor.page, 1);
+});
+
+test('目录在重启后优先读盘，过期仍能浏览，强制刷新失败保留各源旧数据', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'market-directory-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const events = [];
+  const store = () => createMarketCache(dir, 'mcp', event => events.push(event));
+  const source = 'custom:sample';
+  let requests = 0;
+  const service = createServer((req, res) => {
+    requests++;
+    if (requests > 1) res.writeHead(403);
+    res.end(JSON.stringify([{ name: 'Reading', repository: 'https://github.com/example/reading' }]));
+  });
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const customSources = [{ id: source, url: 'http://127.0.0.1:' + service.address().port }];
+  const cache = createCatalogCache({ directoryTtlMs: CATALOG_TTL });
+  const first = await browseCatalog({ source, customSources, cache, preferCache: true });
+  assert.equal(first.items[0].title, 'Reading');
+  const key = source + '||100';
+  const disk = store();
+  await disk.write(disk.generation, { entries: [[source, cache.sourceResult(key)]] });
+  const next = store();
+  const restored = (await next.read()).entries[0][1];
+  const second = createCatalogCache({ directoryTtlMs: CATALOG_TTL });
+  const browse = opts => browseCatalog({ source, customSources, cache: second, ...opts });
+  second.storeSourceResult(key, { ...restored, at: Date.now() - 5 * 3600_000 });
+  assert.equal((await browse({ preferCache: true })).sources[source].cached, true);
+  second.storeSourceResult(key, { ...restored, at: Date.now() - 6 * 3600_000 });
+  const preview = await browse({ preferCache: true });
+  assert.equal(preview.revalidate, true);
+  assert.equal(preview.items[0].title, 'Reading');
+  assert.equal(requests, 1);
+  const forced = await browse({ preferCache: true, force: true });
+  assert.equal(requests, 3, '强制刷新遇到 403 时重试一次');
+  assert.equal(forced.items[0].title, 'Reading');
+  assert.equal(forced.sources[source].stale, true);
+  assert.match(forced.errors[0].message, /403/);
+  assert.ok((await next.info()).bytes > 0);
+  assert.deepEqual(events.map(row => row.action), ['write', 'read']);
+});
+
+test('清除后旧请求不能重新写入缓存，损坏的快照有明确诊断', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'market-clear-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const events = [];
+  const disk = createMarketCache(dir, 'skill', event => events.push(event));
+  const item = { id: 'official:a', source: 'official' };
+  const data = { stamp: 'missing', entries: [], page: { items: [item], sources: [], recommendationCandidates: [item], paging: {} } };
+  const revision = disk.generation;
+  await disk.write(revision, data);
+  const index = path.join(dir, 'skills-index.json');
+  await writeFile(index, 'index');
+  await disk.clear();
+  await disk.write(revision, data);
+  assert.equal(await disk.read(), null);
+  assert.equal(await readFile(index, 'utf8'), 'index');
+  await writeFile(path.join(dir, 'market-skill.json'), '{');
+  assert.equal(await disk.read(), null);
+  assert.match(disk.error, /读取失败/);
+  assert.equal(events.at(-1).reason, 'JSON 无效');
+  await disk.write(disk.generation, data);
+  assert.equal(disk.error, '');
+  assert.deepEqual((await disk.read()).page, data.page);
 });
