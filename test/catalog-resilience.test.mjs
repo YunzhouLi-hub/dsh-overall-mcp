@@ -9,7 +9,7 @@ import { readSkillIndexDocument } from '../lib/skill-index.js';
 import { createSkillMarket } from '../lib/skill-market.js';
 import { createMarketCache, CATALOG_TTL, githubAccountScope } from '../lib/market-cache.js';
 import { createCatalogCache } from '../lib/catalog-cache.js';
-import { browseCatalog, fetchJson } from '../lib/catalog.js';
+import { browseCatalog, CATALOG_SOURCES, fetchJson } from '../lib/catalog.js';
 import { crawlGithubRepos, indexDocumentOf, mergeIndexRows, needsGithubCrawl, readIndexDocument, resumeGithubWalk } from '../lib/github-index.js';
 
 async function registry(t, count) {
@@ -448,4 +448,88 @@ test('已完成的本地搜索在目录更新后不再命中旧列表', async t 
   assert.deepEqual((await read({ query: 'first' })).items, []);
   assert.equal((await read({ query: 'second' })).items[0].title, 'second');
   assert.equal(calls(), 2);
+});
+
+test('首屏裁剪不改变完整目录的去重总数和各来源计数', async () => {
+  const cache = createCatalogCache();
+  for (const source of CATALOG_SOURCES) {
+    if (source === 'github-mcp') continue;
+    const items = Array.from({ length: 200 }, (_, i) => ({ id: source + ':' + i, title: source + i, source }));
+    items[199].repository = 'https://github.com/Test/Common.git';
+    items[198].repository = 'https://github.com/test/common';
+    cache.storeSourceResult(source + '||100', { items });
+  }
+  const rows = Array.from({ length: 120 }, (_, i) => ({
+    source: 'github-mcp', visibility: 'public', title: 'project-' + i, id: 'github:test/repo-' + i,
+  }));
+  rows[119].repository = 'https://github.com/test/common';
+  const options = { cache, githubIndex: { rows }, preferCache: true, limit: 10000 };
+  const preview = await browseCatalog({ ...options, previewIds: ['github:test/repo-105'] });
+  const full = await browseCatalog(options);
+  assert.ok(preview.firstScreen && preview.items.length < full.items.length);
+  assert.ok(preview.items.some(item => item.id === 'github:test/repo-105'));
+  assert.equal(full.total, 1110);
+  assert.equal(preview.total, full.total);
+  assert.equal(preview.deduped, full.deduped);
+  assert.deepEqual(preview.mergedCounts, full.mergedCounts);
+  for (const id of CATALOG_SOURCES) assert.equal(preview.sources[id].merged, full.sources[id].merged);
+});
+
+test('旧 Skill 快照离线迁移保留独立来源，清除旧 GitHub 列表、推荐和统计', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'skill-migration-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const events = [];
+  const at = Date.now() - 7200000;
+  const file = path.join(dir, 'market-skill.json');
+  const item = source => ({ source, id: source + ':demo', name: 'demo', title: 'demo' });
+  const github = { ...item('github'), id: 'github:private/hidden' };
+  const claw = item('clawhub'), hub = item('skillhub'), official = item('official');
+  const entries = [['github', { at, items: [github] }], ['clawhub', { at, items: [claw, github], limit: 60 }]];
+  const page = { items: [github, claw, official], recommendationCandidates: [github, claw, hub],
+    sources: [{ id: 'github', count: 1, error: 'private/hidden' }], index: { rows: 50 }, paging: { matched: 50 } };
+  const account = githubAccountScope({ inUse: true, login: 'review', scopes: [] });
+  await writeFile(file, JSON.stringify({ version: 1, kind: 'skill', entries, page, at, stamp: 'missing', authenticated: true }));
+  const read = () => createMarketCache(dir, 'skill', e => events.push(e)).read({ account });
+  const saved = await read();
+  assert.ok(saved);
+  assert.equal(saved.account, account);
+  assert.equal(saved.at, at);
+  assert.equal(saved.page.index, null);
+  assert.equal(saved.page.paging.matched, 3);
+  assert.ok(saved.revalidate);
+  assert.deepEqual(new Set(saved.entries.map(([id]) => id)), new Set(['clawhub', 'official', 'skillhub']));
+  const market = createSkillMarket();
+  market.restoreSamples(saved.entries);
+  const restored = new Map(market.samples());
+  for (const row of [claw, hub, official]) {
+    assert.deepEqual(restored.get(row.source).items, [row]);
+    assert.equal(restored.get(row.source).at, at);
+  }
+  assert.ok(!restored.has('github'));
+  const persisted = await readFile(file, 'utf8');
+  assert.doesNotMatch(persisted, /private\/hidden/);
+  assert.equal(JSON.parse(persisted).version, 2);
+  assert.deepEqual(await read(), JSON.parse(persisted));
+  assert.equal(events.filter(e => e.action === 'migrate').length, 1);
+});
+
+test('旧 Skill 快照保留原账号和样本时间，拒绝来源与 ID 不一致的条目', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'skill-scope-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const at = Date.now();
+  const item = { source: 'clawhub', id: 'clawhub:one' };
+  const items = [item, { source: 'clawhub', id: 'github:private/hidden' }, { source: 'unknown', id: 'unknown:one' }];
+  const account = githubAccountScope({ inUse: true, login: 'previous', scopes: [] });
+  const page = { items, recommendationCandidates: items, sources: [], paging: {} };
+  const entries = [['clawhub', { at: at - 90000, items: [...items, { source: 'official', id: 'official:stray' }] }]];
+  await writeFile(path.join(dir, 'market-skill.json'), JSON.stringify({
+    version: 1, kind: 'skill', account, at, stamp: 'missing', page, entries,
+  }));
+  const cache = createMarketCache(dir, 'skill', event => assert.ok(!event.error, event.error));
+  const saved = await cache.read({ account: 'anonymous' });
+  assert.equal(saved.account, account);
+  assert.equal(saved.entries[0][1].at, at - 90000);
+  assert.deepEqual(saved.entries[0][1].items, [item]);
+  assert.deepEqual(saved.page.items, [item]);
+  assert.deepEqual(saved.page.recommendationCandidates, [item]);
 });

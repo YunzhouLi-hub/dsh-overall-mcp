@@ -494,6 +494,18 @@ function mergeIntoRegistry(registry, found) {
 import fs2 from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+
+// lib/skill-sources.js
+var SKILL_LIVE_REPO_SOURCES = ["official"];
+var SKILL_MARKET_SOURCES = ["clawhub", ...SKILL_LIVE_REPO_SOURCES, "skillhub", "github"];
+var SKILL_MARKET_LABELS = {
+  clawhub: "ClawHub",
+  official: "anthropics",
+  skillhub: "SkillHub",
+  github: "GitHub"
+};
+
+// lib/market-cache.js
 var CATALOG_TTL = 6 * 60 * 6e4;
 var SNAPSHOT_VERSION = 2;
 var MAX_BYTES = 32 * 1024 * 1024;
@@ -514,6 +526,51 @@ function validate(kind, snapshot) {
   }
   return snapshot;
 }
+function migrateSkillSnapshot(old, account) {
+  const { at, stamp: stamp2, page } = old;
+  const samples = new Map(old.entries);
+  const entries = [];
+  const sources = [];
+  const publicSources = ["clawhub", "official", "skillhub"];
+  const valid = (item) => publicSources.includes(item.source) && item.id.startsWith(item.source + ":") && item.id.length > item.source.length + 1;
+  const byId = (items) => new Map(items.filter(valid).map((item) => [item.id, item]));
+  const rows = byId(page.items);
+  const candidates = byId(page.recommendationCandidates);
+  const displayed = [...rows.values(), ...candidates.values()];
+  for (const id of publicSources) {
+    const sample = samples.get(id);
+    const items = byId((sample?.items ?? []).filter((item) => item.source === id));
+    for (const item of displayed) {
+      if (item.source === id && !items.has(item.id)) items.set(item.id, item);
+    }
+    if (!items.size) continue;
+    const cachedAt = page.sources.find((source) => source?.id === id)?.cachedAt;
+    const time = sample?.at ?? (Number.isSafeInteger(cachedAt) && cachedAt > 0 && cachedAt <= at ? cachedAt : at);
+    const total = Math.max(items.size, Number.isSafeInteger(sample?.total) ? sample.total : 0);
+    entries.push([id, { items: [...items.values()], at: time, limit: sample?.limit, total }]);
+    sources.push({ id, label: SKILL_MARKET_LABELS[id], count: items.size, total, cachedAt: time });
+    for (const [key, item] of items) if (!rows.has(key)) rows.set(key, item);
+  }
+  if (!entries.length) return null;
+  const paging = { mode: "live", offset: 0, limit: 20, matched: rows.size, rows: rows.size };
+  return {
+    version: SNAPSHOT_VERSION,
+    kind: "skill",
+    at,
+    stamp: stamp2,
+    entries,
+    account: Object.hasOwn(old, "account") ? old.account : account,
+    revalidate: true,
+    page: {
+      items: [...rows.values()].slice(0, paging.limit),
+      recommendationCandidates: [...candidates.values()],
+      recommendationsSupported: true,
+      sources,
+      index: null,
+      paging
+    }
+  };
+}
 function createMarketCache(dir, kind, emit2) {
   const file = path.join(dir, "market-" + kind + ".json");
   let generation = 0;
@@ -528,6 +585,24 @@ function createMarketCache(dir, kind, emit2) {
     const result = queue.then(work);
     queue = result.catch((cause) => failure("\u64CD\u4F5C", cause));
     return result;
+  }
+  async function persist(data, at, action) {
+    const tmp = file + "." + randomUUID() + ".tmp";
+    try {
+      const snapshot = validate(kind, { ...data, version: SNAPSHOT_VERSION, kind, at });
+      const text = JSON.stringify(snapshot);
+      const bytes = Buffer.byteLength(text);
+      if (bytes > MAX_BYTES) throw new Error("\u5E02\u573A\u7F13\u5B58\u8D85\u8FC7 32 MiB");
+      await fs2.mkdir(dir, { recursive: true, mode: 448 });
+      await fs2.writeFile(tmp, text, { mode: 384, flag: "wx" });
+      await fs2.rename(tmp, file);
+      error = "";
+      emit2({ kind: "market-cache", market: kind, action, bytes, sources: snapshot.entries.length });
+      return snapshot;
+    } catch (cause) {
+      failure(action === "migrate" ? "\u8FC1\u79FB" : "\u5199\u5165", cause);
+      await fs2.rm(tmp, { force: true });
+    }
   }
   async function info() {
     try {
@@ -551,15 +626,22 @@ function createMarketCache(dir, kind, emit2) {
       if (!requests.has(key)) requests.set(key, work(generation).finally(() => requests.delete(key)));
       return requests.get(key);
     },
-    read() {
+    read({ account = "anonymous" } = {}) {
       return enqueue2(async () => {
         try {
           if ((await info()).bytes > MAX_BYTES) throw new Error("\u5E02\u573A\u7F13\u5B58\u8D85\u8FC7 32 MiB");
           const parsed = JSON.parse(await fs2.readFile(file, "utf8"));
           if (parsed?.version === 1 && parsed.kind === kind) {
+            const old = validate(kind, { ...parsed, version: SNAPSHOT_VERSION });
+            if (kind === "skill") {
+              const migrated = migrateSkillSnapshot(old, account);
+              if (migrated) {
+                await persist(migrated, old.at, "migrate");
+                return migrated;
+              }
+            }
             emit2({ kind: "market-cache", market: kind, action: "invalidate", reason: "\u65E7\u7248\u5FEB\u7167\u672A\u533A\u5206\u4ED3\u5E93\u53EF\u89C1\u6027" });
             if (kind === "skill") return null;
-            const old = validate(kind, { ...parsed, version: SNAPSHOT_VERSION });
             return {
               ...old,
               total: void 0,
@@ -579,22 +661,7 @@ function createMarketCache(dir, kind, emit2) {
     write(revision, data) {
       return enqueue2(async () => {
         if (generation !== revision) return;
-        const tmp = file + "." + randomUUID() + ".tmp";
-        try {
-          const snapshot = validate(kind, { ...data, version: SNAPSHOT_VERSION, kind, at: Date.now() });
-          const text = JSON.stringify(snapshot);
-          const bytes = Buffer.byteLength(text);
-          if (bytes > MAX_BYTES) throw new Error("\u5E02\u573A\u7F13\u5B58\u8D85\u8FC7 32 MiB");
-          await fs2.mkdir(dir, { recursive: true, mode: 448 });
-          await fs2.writeFile(tmp, text, { mode: 384, flag: "wx" });
-          await fs2.rename(tmp, file);
-          error = "";
-          emit2({ kind: "market-cache", market: kind, action: "write", bytes });
-          return snapshot;
-        } catch (cause) {
-          failure("\u5199\u5165", cause);
-          await fs2.rm(tmp, { force: true });
-        }
+        return persist(data, Date.now(), "write");
       });
     },
     reset() {
@@ -3269,11 +3336,14 @@ function itemScore(item) {
   if (item.source === "smithery") score += 20;
   return score;
 }
+function catalogItemKey(item) {
+  const gh = parseGitHub(item.repository);
+  return gh ? `repo:${gh.owner}/${gh.repo}`.toLowerCase() : `id:${item.id}`;
+}
 function mergeItems(collected) {
   const byKey = /* @__PURE__ */ new Map();
   for (const item of collected) {
-    const gh = parseGitHub(item.repository);
-    const key = gh ? `repo:${gh.owner}/${gh.repo}`.toLowerCase() : `id:${item.id}`;
+    const key = catalogItemKey(item);
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, { ...item, tags: [...item.tags ?? []], sources: [item.source] });
@@ -3374,6 +3444,8 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
   const counts = {};
   const sources = {};
   const collected = [];
+  const mergedCounts = {};
+  const directoryKeys = firstScreen ? /* @__PURE__ */ new Set() : null;
   settled.forEach((result, i) => {
     const sourceId = ids[i];
     if (result.status === "rejected") {
@@ -3412,6 +3484,11 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
       ...sources[sourceId].index !== void 0 ? { index: sources[sourceId].index } : {},
       ...error !== void 0 ? { error } : {}
     });
+    if (directoryKeys) {
+      const sourceKeys = new Set(items2.map(catalogItemKey));
+      for (const key of sourceKeys) directoryKeys.add(key);
+      mergedCounts[sourceId] = sourceKeys.size;
+    }
     const rows = firstScreen ? previewRows(items2, priority) : items2;
     for (const item of rows) {
       if (query && !matchItem(item, query)) continue;
@@ -3428,10 +3505,11 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
     const icon = !item.icon && officialIconsByEndpoint.get(item.install?.url);
     return icon ? { ...item, icon } : item;
   }));
-  const mergedCounts = {};
-  for (const item of merged) {
-    for (const id of item.sources ?? [item.source]) {
-      if (id) mergedCounts[id] = (mergedCounts[id] ?? 0) + 1;
+  if (!firstScreen) {
+    for (const item of merged) {
+      for (const id of item.sources ?? [item.source]) {
+        if (id) mergedCounts[id] = (mergedCounts[id] ?? 0) + 1;
+      }
     }
   }
   for (const [id, record] of Object.entries(sources)) {
@@ -3440,7 +3518,9 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
       record.merged = mergedCounts[id];
     }
   }
-  const deduped = collected.length - merged.length;
+  const total = directoryKeys?.size ?? merged.length;
+  const rowCount = firstScreen ? Object.values(counts).reduce((sum, size) => sum + size, 0) : collected.length;
+  const deduped = rowCount - total;
   for (const item of merged) {
     item.group = functionalGroupOf(item);
     item.groupSource = groupSourceOf(item);
@@ -3455,7 +3535,7 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
     counts,
     mergedCounts,
     deduped,
-    total: merged.length,
+    total,
     sources,
     // Which upstream a view borrowed its rows from (`source: 'census'` →
     // `'github-mcp'`). Absent for a plain source read, so a caller that only ever
@@ -8016,14 +8096,6 @@ var featured_skills_default = [
 ];
 
 // lib/skill-market.js
-var SKILL_LIVE_REPO_SOURCES = ["official"];
-var SKILL_MARKET_SOURCES = ["clawhub", ...SKILL_LIVE_REPO_SOURCES, "skillhub", "github"];
-var SKILL_MARKET_LABELS = {
-  clawhub: "ClawHub",
-  official: "anthropics",
-  skillhub: "SkillHub",
-  github: "GitHub"
-};
 var CLAWHUB_BASE = "https://clawhub.ai";
 var CLAWHUB_TTL_MS = 60 * 1e3;
 var OFFICIAL_REPO = "anthropics/skills";
@@ -11915,7 +11987,7 @@ async function apply(ctx) {
     return skillDisk.once(JSON.stringify([options, order]), async (revision) => {
       const started = Date.now();
       const stamp2 = await indexFileStamp(skillIndexFile);
-      const pending = skillMarketSnapshot ??= skillDisk.read();
+      const pending = skillMarketSnapshot ??= skillDisk.read({ account });
       const snapshot = await pending;
       const saved = snapshot?.account === account ? snapshot : null;
       const current = () => revision === skillDisk.generation && account === marketAccount && (!home2 || order === skillHomeRevision);
@@ -11964,7 +12036,7 @@ async function apply(ctx) {
         ms: Date.now() - started,
         errors: failed.map((row) => ({ source: row.id, message: redactSecrets(row.error) }))
       });
-      return { ...result, cacheError: skillDisk.error, expiresAt: retry, revalidate: Boolean(hit && retry <= Date.now()) };
+      return { ...result, cacheError: skillDisk.error, expiresAt: retry, revalidate: Boolean(hit && (saved.revalidate || retry <= Date.now())) };
     });
   }
   function publicGithubStatus(auth) {
@@ -13532,7 +13604,8 @@ async function apply(ctx) {
     });
     if (epoch !== marketEpoch) throw Object.assign(new Error("GitHub \u8D26\u53F7\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u76EE\u5F55"), { status: 409 });
     const directoryChanged = Object.entries(result.sources).some(([id, row]) => !catalogSourceQuery(id, q, githubIndex) && (row.error ? row.stale : !row.cached));
-    if (!censusView && !result.revalidate && !result.superseded && directoryChanged && stamp2 === githubIndexStamp && revision === catalogDisk.generation) {
+    const totalChanged = !source && !q && directoryTotal !== result.total;
+    if (!censusView && !result.firstScreen && !result.revalidate && !result.superseded && (directoryChanged || totalChanged) && stamp2 === githubIndexStamp && revision === catalogDisk.generation) {
       const entries = directoryEntries(cache);
       directoryGithubStamp = stamp2;
       directoryTotal = source || q ? void 0 : result.total;
@@ -13591,7 +13664,7 @@ async function apply(ctx) {
       counts: result.mergedCounts,
       deduped: result.deduped,
       sources: result.sources,
-      total: result.firstScreen ? directoryTotal : result.total,
+      total: result.total,
       // "cached" means every source answered from what we already held — the
       // panel writes the listing's age next to it, so a mixed read must not
       // claim to be one.

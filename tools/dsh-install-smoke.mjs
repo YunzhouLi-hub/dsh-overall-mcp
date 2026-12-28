@@ -1,6 +1,7 @@
 // Exercise the packaged artifact with the Windows DSH Desktop distribution's own host and pnpm.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { CATALOG_SOURCES } from '../lib/catalog.js';
 import { activateSkill, skillSnapshot } from '../lib/skill-changes.js';
 import { storeGhCache } from '../lib/github-auth.js';
 import { readSkills, SKILL_ICON_METADATA } from '../lib/skills.js';
@@ -322,4 +323,57 @@ async function verifyMarketChanges(home) {
   console.log('PASS 切换已登录账号后重建缓存，只展示共享索引中的公开仓库');
 }
 
-if (nextVersion === sourceVersion) await verifyMarketChanges(fresh.home);
+async function verifyLegacyMarketCache() {
+  const home = path.join(root, 'cache-migration');
+  const dir = path.join(home, 'overall-mcp');
+  await mkdir(dir, { recursive: true });
+  await install(home, newPackage);
+  const at = Date.now();
+  const write = (name, data) => writeFile(path.join(dir, name), JSON.stringify(data));
+  const read = async name => JSON.parse(await readFile(path.join(dir, name), 'utf8'));
+  const entries = CATALOG_SOURCES.filter(id => id !== 'github-mcp').map(source => [source, {
+    at, items: Array.from({ length: 200 }, (_, i) => ({ id: source + ':row-' + i, title: 'row-' + i, source })),
+  }]);
+  const total = entries.length * 200 + 120;
+  const scope = createHash('sha256').update('[]').digest('hex');
+  await write('market-mcp.json', { version: 1, kind: 'mcp', account: 'anonymous', at, entries, scope, total: total - 120 });
+  await write('github-index.json', { at: new Date(at).toISOString(), complete: true, paused: true,
+    rows: Array.from({ length: 120 }, (_, i) => ({
+      source: 'github-mcp', id: 'github:review/example-' + i, title: 'example-' + i, visibility: 'public',
+    })) });
+  const item = { id: 'clawhub:review-offline', source: 'clawhub', title: 'review-offline', name: 'review-offline' };
+  const hidden = { id: 'github:review/hidden', source: 'github', title: 'hidden' };
+  await write('market-skill.json', { version: 1, kind: 'skill', at, authenticated: false, stamp: 'missing',
+    entries: [['clawhub', { at, items: [item], limit: 60, total: 1 }], ['github', { at, items: [hidden] }]],
+    page: { items: [hidden, item], sources: [{ id: 'clawhub', cachedAt: at }],
+      recommendationCandidates: [hidden, item], paging: { offset: 0, limit: 20 } } });
+  const checkDirectory = async get => {
+    const catalog = options => json(get, 'catalog', { method: 'POST', body: { preferCache: true, limit: 10000, ...options } });
+    const preview = await catalog({ previewIds: [] });
+    assert.ok(preview.firstScreen && preview.items.length < total);
+    assert.equal(preview.total, total);
+    const full = await catalog({});
+    assert.equal(full.total, total);
+    assert.equal((await read('market-mcp.json')).total, total);
+  };
+  await withWeb(home, async get => {
+    await checkDirectory(get);
+    const response = await json(get, 'skills/market?preferCache=1');
+    assert.ok(response.cached && response.revalidate);
+    assert.deepEqual(response.items, [item]);
+    const saved = await read('market-skill.json');
+    assert.equal(saved.version, 2);
+    assert.equal(saved.at, at);
+    assert.deepEqual(saved.entries[0][1].items, [item]);
+    assert.doesNotMatch(JSON.stringify(saved), /review\/hidden/);
+  }, true);
+  const saved = await read('market-mcp.json');
+  await write('market-mcp.json', { ...saved, total: 288 });
+  await withWeb(home, checkDirectory, true);
+  console.log('PASS 离线迁移保留 ClawHub，MCP 首屏、完整目录及重启后的磁盘总数均为 ' + total);
+}
+
+if (nextVersion === sourceVersion) {
+  await verifyMarketChanges(fresh.home);
+  await verifyLegacyMarketCache();
+}
