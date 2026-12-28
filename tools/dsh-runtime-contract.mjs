@@ -22,13 +22,23 @@ const manifest = ${JSON.stringify(manifest)};
 const runtime = versions['dsh-desktop-host'];
 const vendorRequire = require('node:module').createRequire(path.join(root, 'dsh-app-boot/lib/index.js'));
 const semver = vendorRequire('semver');
-for (const name of ['dsh-llm', 'dsh-tools', 'dsh-mcp-client']) {
+const peers = ['dsh-llm', 'dsh-tools', 'dsh-mcp-client'];
+const targets = ['0.2.2-rc.5','0.3.0-rc.4','0.3.0-rc.5','0.4.0-rc.1'];
+for (const name of peers) {
   const range = manifest.peerDependencies['@deepseek-ai/' + name];
-  assert.ok(semver.satisfies(versions[name], range, {includePrerelease:true}), name + ' ' + runtime + ' outside ' + range);
+  for (const version of new Set([...targets,versions[name]])) {
+    assert.ok(semver.satisfies(version, range, {includePrerelease:true}), name + ' ' + version + ' outside ' + range);
+  }
 }
 if (semver.gte(runtime, '0.3.0-rc.5')) {
   const boot = vendorRequire('./index.js');
-  assert.equal(boot.evaluatePluginCompatibility(manifest), undefined, 'DSH rejected plugin manifest');
+  const rejection = boot.evaluatePluginCompatibility(manifest);
+  assert.equal(rejection, undefined, 'DSH rejected plugin manifest: ' + JSON.stringify(rejection));
+  if (semver.gte(runtime,'0.4.0-rc.1')) {
+    for (const version of targets) {
+      assert.equal(boot.evaluatePluginCompatibility(manifest,{},version),undefined,'DSH rejected ' + version);
+    }
+  }
 }
 const publisher = semver.gte(runtime, '0.3.0-rc.5') ? 'dsh-session-store' : 'dsh-session';
 const publisherSource = read(publisher,'lib/index.js');
@@ -42,7 +52,7 @@ fs.mkdirSync(out,{recursive:true});
 assert.equal(fs.readdirSync(out).length,0,'inspection output must be empty');
 function copy(from,to) { fs.mkdirSync(to,{recursive:true}); for(const item of fs.readdirSync(from,{withFileTypes:true})){ const src=path.join(from,item.name),dst=path.join(to,item.name); if(item.isDirectory())copy(src,dst);else fs.writeFileSync(dst,fs.readFileSync(src)); } }
 copy(frontend,path.join(out,'frontend'));
-const evidence = { versions, publisher, sessionEvent: true, frontend: path.join(out,'frontend'), checkedAt: new Date().toISOString() };
+const evidence = { versions, targets, publisher, sessionEvent: true, frontend: path.join(out,'frontend'), checkedAt: new Date().toISOString() };
 fs.writeFileSync(path.join(out,'runtime-contract.json'),JSON.stringify(evidence,null,2));
 console.log(JSON.stringify(evidence));
 `;
