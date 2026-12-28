@@ -6,11 +6,11 @@ import { readFileSync as readReleaseFile } from "node:fs";
   const manifestUrl = new URL("./package.json", import.meta.url);
   try {
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
-    if (manifest.version !== "1.5.1") throw new Error("package.json version does not match the host");
+    if (manifest.version !== "1.6.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "48f193d6ab3153450e76658b606de662ba0a21e530cd6d4490df06d415baf41a") throw new Error("client/client.js does not match the host");
+    if (digest !== "a6af12ff643c4382a02047ceed760f41e9bb4480304bc95d98226873a6957762") throw new Error("client/client.js does not match the host");
   } catch (cause) {
-    throw new Error("dsh-overall-mcp 1.5.1: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
+    throw new Error("dsh-overall-mcp 1.6.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
 }
 
@@ -18,7 +18,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
 import { promises as fs9 } from "node:fs";
 import { spawn } from "node:child_process";
 import os3 from "node:os";
-import path11 from "node:path";
+import path13 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import * as mcpClient from "@deepseek-ai/dsh-mcp-client";
 import { BlockAssembler } from "@deepseek-ai/dsh-llm";
@@ -338,13 +338,13 @@ function extractCodexTomlServers(text) {
   }
   return servers;
 }
-async function scanHost({ homedir = home(), readFile: readFile3 = fs.readFile } = {}) {
+async function scanHost({ homedir = home(), readFile: readFile5 = fs.readFile } = {}) {
   const report = [];
   const found = [];
   for (const target of scanTargets(homedir)) {
     const item = { app: target.app, file: target.file, serverNames: [] };
     try {
-      const text = await readFile3(target.file, "utf8");
+      const text = await readFile5(target.file, "utf8");
       let rawServers = {};
       if (target.file.endsWith(".toml")) {
         rawServers = extractCodexTomlServers(text);
@@ -1139,9 +1139,9 @@ async function readTokenFromGhCli({ run = runGhOnce, platform = process.platform
   ghCache.ttl = found ? 10 * 60 * 1e3 : 5 * 60 * 1e3;
   return found ? { token: found, source: "gh" } : null;
 }
-async function readStoredToken(dir, { readFile: readFile3 = (file, enc) => fs3.readFile(file, enc) } = {}) {
+async function readStoredToken(dir, { readFile: readFile5 = (file, enc) => fs3.readFile(file, enc) } = {}) {
   try {
-    const raw = await readFile3(path2.join(dir, AUTH_FILE), "utf8");
+    const raw = await readFile5(path2.join(dir, AUTH_FILE), "utf8");
     const doc = JSON.parse(String(raw));
     const token = typeof doc?.token === "string" ? doc.token.trim() : "";
     if (!token) return null;
@@ -1231,9 +1231,9 @@ async function probeToken(token, { fetchImpl = fetch, timeoutMs = 1e4 } = {}) {
   }
   return { login, scopes, rateLimit, organization };
 }
-async function readGhCache(dir, { now = Date.now, ttlMs = GH_CACHE_TTL_MS, readFile: readFile3 = (file, enc) => fs3.readFile(file, enc) } = {}) {
+async function readGhCache(dir, { now = Date.now, ttlMs = GH_CACHE_TTL_MS, readFile: readFile5 = (file, enc) => fs3.readFile(file, enc) } = {}) {
   try {
-    const raw = await readFile3(path2.join(dir, GH_CACHE_FILE), "utf8");
+    const raw = await readFile5(path2.join(dir, GH_CACHE_FILE), "utf8");
     const doc = JSON.parse(String(raw));
     const token = typeof doc?.token === "string" ? doc.token.trim() : "";
     if (!token) return null;
@@ -1857,18 +1857,18 @@ function mountArgv(entry) {
 function storedField(entry, field) {
   const bag = field.kind === "header" ? entry?.headers : field.kind === "config" ? entry?.configValues : entry?.env;
   const keys = bag && typeof bag === "object" ? field.kind === "header" ? Object.keys(bag).filter((key) => key.toLowerCase() === field.key.toLowerCase()) : [field.key] : [];
-  const issue = field.kind === "header" && new Set(keys.map((key) => bag[key])).size > 1 ? `\u8BF7\u6C42\u5934 ${field.key} \u5B58\u5728\u5927\u5C0F\u5199\u91CD\u590D\u4E14\u503C\u51B2\u7A81\uFF0C\u8BF7\u6E05\u9664\u6216\u66FF\u6362\u540E\u91CD\u65B0\u914D\u7F6E` : "";
-  const value = !issue && keys.length ? bag[keys[0]] : void 0;
-  return { value: typeof value === "string" ? value : "", issue, hasValue: keys.some((key) => typeof bag[key] === "string" && bag[key].trim() !== "") };
+  const issue2 = field.kind === "header" && new Set(keys.map((key) => bag[key])).size > 1 ? `\u8BF7\u6C42\u5934 ${field.key} \u5B58\u5728\u5927\u5C0F\u5199\u91CD\u590D\u4E14\u503C\u51B2\u7A81\uFF0C\u8BF7\u6E05\u9664\u6216\u66FF\u6362\u540E\u91CD\u65B0\u914D\u7F6E` : "";
+  const value = !issue2 && keys.length ? bag[keys[0]] : void 0;
+  return { value: typeof value === "string" ? value : "", issue: issue2, hasValue: keys.some((key) => typeof bag[key] === "string" && bag[key].trim() !== "") };
 }
 function fieldGaps(spec, entry) {
   const missing = [];
   const pending = [];
   const conflicts = [];
   for (const field of spec?.fields ?? []) {
-    const { value, issue } = storedField(entry, field);
-    if (issue) {
-      conflicts.push({ key: field.key, kind: field.kind, reason: issue });
+    const { value, issue: issue2 } = storedField(entry, field);
+    if (issue2) {
+      conflicts.push({ key: field.key, kind: field.kind, reason: issue2 });
       missing.push(field.key);
       continue;
     }
@@ -1887,14 +1887,14 @@ function maskedFields(spec, entry) {
     pending: gaps.pending,
     ...gaps.conflicts ? { conflicts: gaps.conflicts } : {},
     fields: spec.fields.map((field) => {
-      const { value, issue, hasValue } = storedField(entry, field);
+      const { value, issue: issue2, hasValue } = storedField(entry, field);
       const secret = field.secret === true || CREDENTIAL_SUFFIX.test(field.key);
       return {
         key: field.key,
         kind: field.kind,
         label: field.label,
-        ...field.help || issue ? { help: [issue, field.help].filter(Boolean).join("\uFF1B") } : {},
-        ...issue ? { issue } : {},
+        ...field.help || issue2 ? { help: [issue2, field.help].filter(Boolean).join("\uFF1B") } : {},
+        ...issue2 ? { issue: issue2 } : {},
         // The two links a form needs when it asks for a credential: where to
         // obtain one, and (for a measured 401) what the endpoint's own
         // authorization metadata says. A row written before this field existed
@@ -2099,13 +2099,13 @@ var DEFAULT_TIMEOUT_MS = 15e3;
 var OFFICIAL_TIMEOUT_MS = 3e4;
 var USER_AGENT2 = "dsh-overall-mcp (DeepSeek Harness plugin)";
 var REQUEST_HEADERS = { "user-agent": USER_AGENT2 };
-function awesomeMirrors(owner, repo, branch, path12) {
-  const gh = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${path12}`;
+function awesomeMirrors(owner, repo, branch, path14) {
+  const gh = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${path14}`;
   return [
     gh,
-    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/${path12}`,
-    `https://fastly.jsdelivr.net/gh/${owner}/${repo}@${branch}/${path12}`,
-    `https://testingcf.jsdelivr.net/gh/${owner}/${repo}@${branch}/${path12}`
+    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/${path14}`,
+    `https://fastly.jsdelivr.net/gh/${owner}/${repo}@${branch}/${path14}`,
+    `https://testingcf.jsdelivr.net/gh/${owner}/${repo}@${branch}/${path14}`
   ];
 }
 async function fetchFirstText(urls, opts = {}) {
@@ -2347,10 +2347,10 @@ async function fetchJson2(url, {
       return await request();
     } catch (error) {
       if (requestSignal.aborted || !fastRetry || !transientCatalogError(error)) throw error;
-      const delay = Math.max(error.status ? 2500 : 1500, (error.retryAt ?? 0) - Date.now());
-      if (delay >= timeoutMs) throw error;
-      emit({ kind: "catalog-request", action: "retry", host, attempt, delay, code: networkCode(error), status: error.status });
-      await wait(delay, void 0, { signal: requestSignal });
+      const delay2 = Math.max(error.status ? 2500 : 1500, (error.retryAt ?? 0) - Date.now());
+      if (delay2 >= timeoutMs) throw error;
+      emit({ kind: "catalog-request", action: "retry", host, attempt, delay: delay2, code: networkCode(error), status: error.status });
+      await wait(delay2, void 0, { signal: requestSignal });
       return await request();
     }
   } catch (error) {
@@ -3494,8 +3494,8 @@ async function crawlGithubRepos({
     }
     const { base, window, page, hi } = cursor;
     const query = githubWindowQuery(bases[base], { minStars, hi });
-    const delay = minIntervalMs * Math.max(1, 2 ** (failures - 1));
-    if (requests && delay > 0) await sleep(delay);
+    const delay2 = minIntervalMs * Math.max(1, 2 ** (failures - 1));
+    if (requests && delay2 > 0) await sleep(delay2);
     if (signal?.aborted) {
       partial = "\u5DF2\u4E2D\u6B62";
       break;
@@ -4239,8 +4239,8 @@ async function indexFiles(dir) {
     const match = history.exec(name2);
     const at = match && match[1] + ":" + match[2] + ":" + match[3] + "." + match[4] + "Z";
     const valid = at && Number.isFinite(Date.parse(at)) && new Date(at).toISOString() === at;
-    const issue = !regular(info) ? "\u94FE\u63A5\u6216\u6587\u4EF6\u7C7B\u578B\u5F02\u5E38" : match && !valid ? "\u5907\u4EFD\u65E5\u671F\u5F02\u5E38" : null;
-    return { name: name2, label: labels[name2] ?? "\u5386\u53F2\u5907\u4EFD", bytes: info.size, issue, at: valid ? at : null, stamp: stamp(info), modified: info.mtimeMs };
+    const issue2 = !regular(info) ? "\u94FE\u63A5\u6216\u6587\u4EF6\u7C7B\u578B\u5F02\u5E38" : match && !valid ? "\u5907\u4EFD\u65E5\u671F\u5F02\u5E38" : null;
+    return { name: name2, label: labels[name2] ?? "\u5386\u53F2\u5907\u4EFD", bytes: info.size, issue: issue2, at: valid ? at : null, stamp: stamp(info), modified: info.mtimeMs };
   });
   const live = rows.find((row) => row.name === "skills-index.json");
   const latest = rows.find((row) => row.at && !row.issue);
@@ -4272,10 +4272,10 @@ function createStorage({ dir, roots, trashRoot }) {
     const { rows, key } = await indexFiles(dir);
     const plan = randomUUID2();
     const candidates = /* @__PURE__ */ new Map();
-    const items = rows.map(({ name: name2, label, bytes, reason, issue, eligible, stamp: stamp2 }) => {
+    const items = rows.map(({ name: name2, label, bytes, reason, issue: issue2, eligible, stamp: stamp2 }) => {
       const id = eligible ? randomUUID2() : null;
       if (id) candidates.set(id, { name: name2, stamp: stamp2 });
-      return { name: name2, label, bytes, reason, issue, id };
+      return { name: name2, label, bytes, reason, issue: issue2, id };
     });
     if (candidates.size) {
       plans.set(plan, { candidates, key, expires: Date.now() + 3e5 });
@@ -5028,12 +5028,12 @@ function repairRegexSource(source) {
 }
 function sanitizeSchema(schema) {
   const changes = [];
-  const walk = (node, path12) => {
+  const walk = (node, path14) => {
     if (node === null || typeof node !== "object") return node;
-    if (Array.isArray(node)) return node.map((item, i) => walk(item, `${path12}[${i}]`));
+    if (Array.isArray(node)) return node.map((item, i) => walk(item, `${path14}[${i}]`));
     const out = {};
     for (const [key, value] of Object.entries(node)) {
-      const here = path12 ? `${path12}.${key}` : key;
+      const here = path14 ? `${path14}.${key}` : key;
       if (key === "pattern" && typeof value === "string") {
         const repair = repairRegexSource(value);
         if (repair.action === "drop") {
@@ -5082,10 +5082,13 @@ function sanitizeToolDefinition(definition, { onlyPrefixed = "mcp__", onChange }
   return { ...definition, parameters: schema };
 }
 
+// lib/plugin-updater.js
+import { readFile as readFile4 } from "node:fs/promises";
+import { createHash as createHash2 } from "node:crypto";
+import path6 from "node:path";
+
 // lib/self-update.js
 import { readFile as readFile2 } from "node:fs/promises";
-import { execFile as execFile2 } from "node:child_process";
-import { existsSync } from "node:fs";
 import path4 from "node:path";
 import { fileURLToPath } from "node:url";
 var PACKAGE_NAME = "dsh-overall-mcp";
@@ -5145,39 +5148,7 @@ function isPublicReleaseArchive(spec, self) {
   if (self.name !== PACKAGE_NAME || !isPublicGitInstall(self.repository ?? "")) return false;
   return /^file:.+\.tgz$/i.test(spec) || /^https:\/\/github\.com\/yunzhouli-hub\/dsh-overall-mcp\/releases\/download\/[^/\s?#]+\/[^/\s?#]+\.tgz$/i.test(spec);
 }
-async function latestGitHubRelease(fetchImpl) {
-  const res = await fetchImpl(`${GITHUB_API}/releases/latest`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": PACKAGE_NAME },
-    signal: AbortSignal.timeout(8e3)
-  });
-  if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
-  const body = await res.json();
-  const latest = publishedVersion(body?.tag_name);
-  if (!latest || body.draft === true || body.prerelease === true) throw new Error("GitHub \u672A\u8FD4\u56DE\u6709\u6548\u7684\u6B63\u5F0F\u7248\u672C");
-  const assetName = `${PACKAGE_NAME}-${latest}.tgz`;
-  const assetUrl = `https://github.com/${PUBLIC_REPOSITORY}/releases/download/${encodeURIComponent(body.tag_name)}/${assetName}`;
-  const assets = Array.isArray(body.assets) ? body.assets : [];
-  const asset = assets.find((row) => row.name === assetName && row.state === "uploaded" && row.browser_download_url === assetUrl);
-  return { latest, tag: body.tag_name, archiveUrl: asset ? assetUrl : null };
-}
-async function releaseCommit(tag, fetchImpl) {
-  const response = await fetchImpl(`${GITHUB_API}/commits/${encodeURIComponent(tag)}`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": PACKAGE_NAME },
-    signal: AbortSignal.timeout(8e3)
-  });
-  if (!response.ok) throw new Error(`\u65E0\u6CD5\u8BFB\u53D6 GitHub \u53D1\u5E03\u6807\u7B7E ${tag}\uFF08HTTP ${response.status}\uFF09`);
-  const { sha } = await response.json();
-  if (typeof sha !== "string" || !/^[a-f0-9]{40}$/i.test(sha)) throw new Error(`GitHub \u53D1\u5E03\u6807\u7B7E ${tag} \u672A\u8FD4\u56DE\u5B8C\u6574\u63D0\u4EA4`);
-  return sha;
-}
-async function checkSelfUpdate({
-  moduleUrl,
-  fetchImpl = fetch,
-  cacheMs = DEFAULT_CACHE_MS,
-  force = false,
-  cache = null,
-  pluginManager
-} = {}) {
+async function resolveSelfSource(moduleUrl) {
   const self = await readSelfPackage(moduleUrl);
   const install = resolveInstall(fileURLToPath(moduleUrl));
   const base = {
@@ -5243,201 +5214,432 @@ async function checkSelfUpdate({
       hint: "\u6B64 Git \u6765\u6E90\u6CA1\u6709\u914D\u7F6E\u53EF\u6838\u5BF9\u7684\u6B63\u5F0F\u53D1\u5E03\u6E20\u9053"
     };
   }
-  const managedGit = git && /#[a-f0-9]{40}$/i.test(spec.trim()) && typeof pluginManager?.updateBundle === "function";
-  const managedArchive = (git || archive) && typeof pluginManager?.installBundle === "function";
-  const key = `${self.name}@${self.version}:${spec}:${managedGit}:${managedArchive}`;
-  if (!force && cache && cacheMs > 0 && cache.key === key && Date.now() - cache.at < cacheMs) {
-    return { ...cache.value, cached: true };
-  }
-  let latest;
-  let tag;
-  let archiveUrl;
-  const githubRelease = git || archive;
-  try {
-    if (githubRelease) ({ latest, tag, archiveUrl } = await latestGitHubRelease(fetchImpl));
-    else latest = await latestPackageVersion("npm", self.name, { fetchImpl });
-  } catch (err) {
-    const value2 = {
-      ...base,
-      spec,
-      checked: true,
-      latest: null,
-      updateAvailable: false,
-      reason: "lookup-failed",
-      hint: `${githubRelease ? "GitHub" : "npm"} \u4E0A\u67E5\u4E0D\u5230 ${self.name} \u7684\u53D1\u5E03\u7248\u672C\uFF1A${String(err?.cause?.message ?? err?.message ?? err)}`
-    };
-    if (cache) Object.assign(cache, { key, at: Date.now(), value: value2 });
-    return value2;
-  }
-  const updateAvailable = compareVersions(latest, publishedVersion(self.version) ?? self.version) > 0;
-  const canInstallArchive = managedArchive && Boolean(archiveUrl);
-  const value = {
-    ...base,
-    spec,
-    checked: true,
-    latest,
-    updateAvailable,
-    reason: updateAvailable ? "newer-published" : "up-to-date",
-    ...githubRelease ? {
-      manual: !managedGit && !canInstallArchive,
-      ...managedGit ? { releaseTag: tag } : {},
-      ...!managedGit && canInstallArchive ? { archiveUrl } : {},
-      ...updateAvailable && !managedGit && !canInstallArchive ? {
-        hint: !managedArchive ? "\u5F53\u524D DSH \u672A\u63D0\u4F9B\u5E94\u7528\u5185\u5B89\u88C5\u63A5\u53E3\uFF0C\u8BF7\u5728\u53D1\u5E03\u9875\u83B7\u53D6\u5B89\u88C5\u5305" : "\u6B64\u6B63\u5F0F\u7248\u672C\u6CA1\u6709\u53EF\u6838\u5BF9\u7684\u63D2\u4EF6\u5B89\u88C5\u5305\uFF0C\u8BF7\u67E5\u770B\u53D1\u5E03\u8BF4\u660E"
-      } : {},
-      releaseUrl: `https://github.com/${PUBLIC_REPOSITORY}/releases/tag/${encodeURIComponent(tag)}`
-    } : {}
-  };
-  if (cache) Object.assign(cache, { key, at: Date.now(), value });
-  return value;
+  return { base, spec, git, archive };
 }
-function resolveLauncher() {
-  if (process.env.DSH_BIN && existsSync(process.env.DSH_BIN)) return process.env.DSH_BIN;
-  const appData = process.env.APPDATA;
-  if (appData) {
-    for (const candidate of ["dsh.cmd", "dsh.exe", "dsh"]) {
-      const full = path4.join(appData, "npm", candidate);
-      if (existsSync(full)) return full;
-    }
-  }
-  return "dsh";
-}
-async function runSelfUpdateCommand(file, args, { cwd, timeoutMs = 18e4 } = {}) {
-  let executable = file;
-  let argv = args;
-  let env = process.env;
-  const extension = path4.extname(file).toLowerCase();
-  if (extension === ".cmd" || extension === ".bat") {
-    const packageDir = path4.join(path4.dirname(file), "node_modules", "@deepseek-ai", "dsh");
-    const pkg = JSON.parse(await readFile2(path4.join(packageDir, "package.json"), "utf8"));
-    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.dsh;
-    if (pkg.name !== "@deepseek-ai/dsh" || typeof bin !== "string" || !bin) {
-      throw new Error(`\u65E0\u6CD5\u89E3\u6790 DSH \u542F\u52A8\u5165\u53E3\uFF1A${file}`);
-    }
-    const entry = path4.resolve(packageDir, bin);
-    const relative = path4.relative(packageDir, entry);
-    if (!relative || relative.startsWith("..") || path4.isAbsolute(relative) || !existsSync(entry)) {
-      throw new Error(`DSH \u542F\u52A8\u5165\u53E3\u4E0D\u5728\u5DF2\u5B89\u88C5\u5305\u4E2D\uFF1A${file}`);
-    }
-    executable = process.execPath;
-    argv = [entry, ...args];
-    env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
-  } else if ([".js", ".mjs", ".cjs"].includes(extension)) {
-    executable = process.execPath;
-    argv = [file, ...args];
-    env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
-  }
-  return new Promise((resolve) => {
-    execFile2(
-      executable,
-      argv,
-      { cwd, env, timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        resolve({
-          code: error ? typeof error.code === "number" ? error.code : 1 : 0,
-          stdout: String(stdout ?? ""),
-          stderr: String(stderr ?? "") || (error ? String(error.message ?? "") : "")
-        });
-      }
-    );
+async function installVerifiedArchive(pluginManager, archivePath, check) {
+  const result = await pluginManager.installBundle(archivePath, {
+    enabled: true,
+    expected: { name: check.name, version: check.latest }
   });
-}
-async function updateSelf({ moduleUrl, expectedVersion, pluginManager, fetchImpl = fetch, run = runSelfUpdateCommand, launcher = resolveLauncher() } = {}) {
-  const check = await checkSelfUpdate({ moduleUrl, fetchImpl, pluginManager, force: true });
-  if (!check.checked) {
-    return { ok: false, updated: false, reason: check.reason, hint: check.hint, command: null };
-  }
-  if (!check.updateAvailable) {
-    return { ok: false, updated: false, reason: check.reason, version: check.version, latest: check.latest, hint: check.hint, command: null };
-  }
-  if (expectedVersion !== void 0 && expectedVersion !== check.latest) {
-    return { ok: false, updated: false, reason: "version-changed", latest: check.latest, hint: "\u6700\u65B0\u53D1\u5E03\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u540E\u518D\u66F4\u65B0", command: null };
-  }
-  if (check.manual) {
-    return { ok: false, updated: false, reason: "manual", command: null, hint: check.hint };
-  }
-  if (check.archiveUrl) {
-    const result2 = await pluginManager.installBundle(check.archiveUrl, {
-      enabled: true,
-      expected: { name: check.name, version: check.latest }
-    });
-    const updated = result2?.bundle === check.name && result2.version === check.latest && result2.changed === true && (result2.application === "applied" || result2.application === "restart-required");
-    const restartRequired = updated && result2.application === "restart-required";
-    const error = result2?.error;
-    const packageFailure = result2?.packageResult;
-    const diagnostics = [
-      error?.diagnostic || error?.code,
-      result2?.stage ? `\u5B89\u88C5\u9636\u6BB5\uFF1A${result2.stage}` : null,
-      Array.isArray(error?.incompatible) && error.incompatible.length ? `\u7248\u672C\u517C\u5BB9\u6027\uFF1A${JSON.stringify(error.incompatible)}` : null,
-      packageFailure && (packageFailure.exitCode !== 0 || packageFailure.timedOut || packageFailure.unmet) ? packageFailure.output : null
-    ].filter(Boolean);
-    return {
-      ok: updated,
-      updated,
-      restartRequired,
-      from: check.version,
-      to: check.latest,
-      ...updated ? {} : { reason: error?.code ?? result2?.application ?? "invalid-manager-response" },
-      hint: updated ? restartRequired ? `\u5DF2\u5B89\u88C5 v${check.latest}\uFF0C\u91CD\u542F DSH \u540E\u751F\u6548` : `\u5DF2\u66F4\u65B0\u5230 v${check.latest}` : diagnostics.length ? diagnostics.join("\uFF1B") : "DSH \u672A\u786E\u8BA4\u63D2\u4EF6\u5B89\u88C5\u6210\u529F"
-    };
-  }
-  if (check.releaseTag) {
-    const sha = await releaseCommit(check.releaseTag, fetchImpl);
-    const spec = `github:${PUBLIC_REPOSITORY}#${sha}`;
-    const response = await pluginManager.updateBundle(check.name, check.latest, { spec });
-    const application = response?.result?.application;
-    const updated = response?.to === check.latest && response.result?.changed === true && (application === "applied" || application === "restart-required");
-    const restartRequired = updated && application === "restart-required";
-    const error = response?.result?.error;
-    const restoreError = response?.restore?.error;
-    return {
-      ok: updated,
-      updated,
-      restartRequired,
-      from: check.version,
-      to: check.latest,
-      ...updated ? {} : { reason: error?.code ?? application ?? "invalid-manager-response" },
-      hint: updated ? restartRequired ? `\u5DF2\u5B89\u88C5 v${check.latest}\uFF0C\u91CD\u542F DSH \u540E\u751F\u6548` : `\u5DF2\u66F4\u65B0\u5230 v${check.latest}` : [
-        error?.diagnostic || error?.code || (application === "cancelled" ? "\u66F4\u65B0\u5DF2\u53D6\u6D88" : "DSH \u672A\u786E\u8BA4\u63D2\u4EF6\u66F4\u65B0\u6210\u529F"),
-        restoreError && `\u6062\u590D\u539F\u7248\u672C\u5931\u8D25\uFF1A${restoreError.diagnostic || restoreError.code}`
-      ].filter(Boolean).join("\uFF1B")
-    };
-  }
-  if (!check.profileName) {
-    return { ok: false, updated: false, reason: "unknown-profile", hint: "\u65E0\u6CD5\u786E\u5B9A\u5F53\u524D profile \u540D\u79F0", command: null };
-  }
-  const args = ["plugin", "--profile", check.profileName, "add", `${check.name}@${check.latest}`];
-  const command = `dsh ${args.join(" ")}`;
-  const result = await run(launcher, args, { cwd: check.profileDir });
+  const updated = result?.bundle === check.name && result.version === check.latest && result.changed === true && (result.application === "applied" || result.application === "restart-required");
+  const restartRequired = updated && result.application === "restart-required";
+  const error = result?.error;
+  const packageFailure = result?.packageResult;
+  const diagnostics = [
+    error?.diagnostic || error?.code,
+    result?.stage ? `\u5B89\u88C5\u9636\u6BB5\uFF1A${result.stage}` : null,
+    Array.isArray(error?.incompatible) && error.incompatible.length ? `\u7248\u672C\u517C\u5BB9\u6027\uFF1A${JSON.stringify(error.incompatible)}` : null,
+    packageFailure && (packageFailure.exitCode !== 0 || packageFailure.timedOut || packageFailure.unmet) ? packageFailure.output : null
+  ].filter(Boolean);
   return {
-    ok: result.code === 0,
-    updated: result.code === 0,
-    command,
+    ok: updated,
+    updated,
+    restartRequired,
     from: check.version,
     to: check.latest,
-    code: result.code,
-    stdout: result.stdout.trim().slice(-4e3),
-    stderr: result.stderr.trim().slice(-4e3),
-    restartRequired: result.code === 0,
-    hint: result.code === 0 ? `\u5DF2\u5B89\u88C5 ${check.name}@${check.latest}\uFF1B\u91CD\u542F DSH \u540E\u751F\u6548` : "\u81EA\u52A8\u66F4\u65B0\u5931\u8D25\uFF0C\u53EF\u5728\u7EC8\u7AEF\u624B\u52A8\u6267\u884C\u4E0A\u9762\u8FD9\u6761\u547D\u4EE4"
+    ...updated ? {} : { reason: error?.code ?? result?.application ?? "invalid-manager-response" },
+    hint: updated ? restartRequired ? `\u5DF2\u5B89\u88C5 v${check.latest}\uFF0C\u91CD\u542F DSH \u540E\u751F\u6548` : `\u5DF2\u66F4\u65B0\u5230 v${check.latest}` : diagnostics.length ? diagnostics.join("\uFF1B") : "DSH \u672A\u786E\u8BA4\u63D2\u4EF6\u5B89\u88C5\u6210\u529F"
   };
+}
+
+// lib/release-manifest.js
+import { createPublicKey, verify } from "node:crypto";
+var REPOSITORY = "YunzhouLi-hub/dsh-overall-mcp";
+var PACKAGE = "dsh-overall-mcp";
+var PUBLIC_KEY = "MCowBQYDK2VwAyEAek5iaWBiWQoS7XfgnXxUaUULNKQbtYhdrExMWOwldK8=";
+var MAX_BYTES = 32 * 1024 * 1024;
+function stableVersion(version) {
+  return typeof version === "string" && /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(version);
+}
+function releasePayload(record) {
+  const { name: name2, version, channel, publishedAt, filename, size, sha256, notes } = record;
+  if (name2 !== PACKAGE || channel !== "stable" || !stableVersion(version) || filename !== PACKAGE + "-" + version + ".tgz" || typeof publishedAt !== "string" || !Number.isFinite(Date.parse(publishedAt)) || new Date(publishedAt).toISOString() !== publishedAt || !Number.isSafeInteger(size) || size <= 0 || size > MAX_BYTES || typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256) || !Array.isArray(notes) || notes.length > 12 || notes.some((s) => typeof s !== "string" || s.length > 500)) {
+    throw new Error("\u53D1\u5E03\u6E05\u5355\u7684\u5305\u540D\u3001\u7248\u672C\u3001\u6587\u4EF6\u6216\u8BF4\u660E\u65E0\u6548");
+  }
+  return { name: name2, version, channel, publishedAt, filename, size, sha256, notes };
+}
+function verifiedManifest(record, publicKey = PUBLIC_KEY) {
+  const payload = releasePayload(record);
+  const key = createPublicKey({ key: Buffer.from(publicKey, "base64"), format: "der", type: "spki" });
+  const signature = record.signature;
+  if (typeof signature !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(signature) || !verify(null, Buffer.from(JSON.stringify(payload)), key, Buffer.from(signature, "base64"))) {
+    throw new Error("\u53D1\u5E03\u6E05\u5355\u7B7E\u540D\u6821\u9A8C\u5931\u8D25");
+  }
+  return { ...payload, signature };
+}
+
+// lib/release-channels.js
+import { createHash, randomUUID as randomUUID3 } from "node:crypto";
+import { mkdir as mkdir2, readFile as readFile3, writeFile as writeFile2, rename as rename2 } from "node:fs/promises";
+import path5 from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+var github = "https://github.com/" + REPOSITORY + "/releases";
+var api = "https://api.github.com/repos/" + REPOSITORY + "/releases/latest";
+var digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+var issue = (err) => String(err.cause?.code || err.message || err).slice(0, 240);
+function releaseChannels(cdn = process.env.DSH_OVERALL_MCP_UPDATE_CDN) {
+  const channels = [];
+  if (cdn) {
+    const url = new URL(cdn);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("\u66F4\u65B0 CDN \u9700\u8981\u4E0D\u542B\u51ED\u636E\u548C\u53C2\u6570\u7684 HTTPS \u5730\u5740");
+    const base = url.href.replace(/\/$/, "");
+    channels.push({ label: "CDN", url: base + "/latest.json", archive: (m) => base + "/" + m.filename });
+  }
+  const registries = [["npm", "https://registry.npmjs.org"], ["\u56FD\u5185 npm \u955C\u50CF", "https://registry.npmmirror.com"]];
+  if (Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Shanghai") registries.reverse();
+  for (const [label, base] of registries) channels.push({
+    label,
+    url: base + "/" + PACKAGE + "-updates/latest",
+    registry: true,
+    archive: (m) => base + "/" + PACKAGE + "/-/" + m.filename
+  });
+  channels.push({
+    label: "GitHub Release",
+    url: github + "/latest/download/latest.json",
+    archive: (m) => github + "/download/v" + m.version + "/" + m.filename
+  });
+  return channels;
+}
+async function readBounded(response, limit, onChunk) {
+  if (!response.ok || Number(response.headers.get("content-length")) > limit) {
+    await response.body?.cancel();
+    throw new Error(!response.ok ? "HTTP " + response.status : "\u54CD\u5E94\u8D85\u8FC7\u5927\u5C0F\u9650\u5236");
+  }
+  const chunks = [];
+  let count = 0;
+  for await (const chunk of response.body) {
+    count += chunk.length;
+    if (count > limit) throw new Error("\u54CD\u5E94\u8D85\u8FC7\u5927\u5C0F\u9650\u5236");
+    chunks.push(chunk);
+    onChunk?.(count);
+  }
+  return Buffer.concat(chunks, count);
+}
+async function readMetadata(url, signal, request, limit = 65536) {
+  const res = await request(url, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8e3)]),
+    headers: { "user-agent": PACKAGE, accept: "application/json", "cache-control": "no-cache" }
+  });
+  const bytes = await readBounded(res, limit);
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch (cause) {
+    throw new Error("\u7248\u672C\u6570\u636E\u4E0D\u662F\u6709\u6548\u7684 JSON", { cause });
+  }
+}
+async function discoverRelease({ channels, signal, request, publicKey, log, githubApi = api }) {
+  const failures = [];
+  const failed = (label, error) => {
+    signal.throwIfAborted();
+    const message = label + " \xB7 " + issue(error);
+    failures.push(message);
+    log("warn", message);
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await delay(900, void 0, { signal });
+    const answers = await Promise.all(channels.map(async (route) => {
+      const started = Date.now();
+      try {
+        const body = await readMetadata(route.url, signal, request);
+        const manifest = verifiedManifest(route.registry ? body.releaseManifest : body, publicKey);
+        if (route.registry && (body.name !== PACKAGE + "-updates" || body.version !== manifest.version)) throw new Error("npm \u6E05\u5355\u7248\u672C\u4E0D\u4E00\u81F4");
+        log("info", route.label + " v" + manifest.version + " \xB7 " + (Date.now() - started) + " ms");
+        return { latest: manifest.version, source: route.label, manifest };
+      } catch (error) {
+        failed(route.label, error);
+        return null;
+      }
+    }));
+    const valid = answers.filter(Boolean).sort((a, b) => compareVersions(b.latest, a.latest));
+    const best = valid[0];
+    if (best) {
+      for (const row of valid.slice(1)) {
+        if (row.latest === best.latest && row.manifest.sha256 !== best.manifest.sha256) throw new Error("\u540C\u4E00\u7248\u672C\u7684\u7B7E\u540D\u6E05\u5355\u6458\u8981\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u505C\u6B62\u66F4\u65B0");
+        if (row.latest !== best.latest) log("warn", row.source + " \u5C1A\u672A\u540C\u6B65\uFF0C\u5F53\u524D\u4E3A " + row.latest);
+      }
+      return { ...best, available: valid.filter((row) => row.latest === best.latest).map((row) => row.source) };
+    }
+    try {
+      const release = await readMetadata(githubApi, signal, request, 512 * 1024);
+      const latest = release.tag_name?.replace(/^v/, "");
+      if (!stableVersion(latest) || release.draft || release.prerelease) throw new Error("\u6B63\u5F0F\u53D1\u5E03\u7248\u672C\u65E0\u6548");
+      const manifestAsset = release.assets?.find((row) => row.name === "latest.json" && row.state === "uploaded");
+      if (manifestAsset) {
+        const record = await readMetadata(github + "/download/v" + latest + "/latest.json", signal, request);
+        const manifest = verifiedManifest(record, publicKey);
+        if (manifest.version !== latest) throw new Error("\u7248\u672C\u6807\u7B7E\u548C\u6E05\u5355\u4E0D\u4E00\u81F4");
+        return { latest, manifest, source: "GitHub API" };
+      }
+      return { latest, source: "GitHub API", manifest: null };
+    } catch (error) {
+      failed("GitHub API", error);
+    }
+  }
+  throw new Error("\u66F4\u65B0\u7EBF\u8DEF\u5747\u4E0D\u53EF\u7528\u3002" + [...new Set(failures)].join("\uFF1B"));
+}
+async function stageRelease({ manifest, channels, directory: directory3, request, signal, progress, log, publicKey }) {
+  const record = verifiedManifest(manifest, publicKey);
+  const { filename, size, sha256 } = record;
+  const dest = path5.resolve(directory3, sha256, filename);
+  await mkdir2(path5.dirname(dest), { recursive: true, mode: 448 });
+  const errors = [];
+  for (const channel of channels) {
+    signal.throwIfAborted();
+    const start = Date.now();
+    const report = (received) => progress({
+      stage: "download",
+      source: channel.label,
+      received,
+      size,
+      speed: Math.round(received * 1e3 / Math.max(250, Date.now() - start))
+    });
+    report(0);
+    let bytes;
+    try {
+      const connect = new AbortController();
+      const timeout = setTimeout(() => connect.abort(new Error("\u8FDE\u63A5\u5B89\u88C5\u5305\u8D85\u65F6")), 8e3);
+      let response;
+      try {
+        response = await request(channel.archive(record), {
+          signal: AbortSignal.any([signal, connect.signal, AbortSignal.timeout(6e4)]),
+          headers: { "user-agent": PACKAGE }
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+      bytes = await readBounded(response, size, report);
+      if (bytes.length !== size) throw new Error("\u5B89\u88C5\u5305\u5927\u5C0F\u4E0D\u4E00\u81F4");
+      if (digest(bytes) !== sha256) throw new Error("\u5B89\u88C5\u5305 SHA-256 \u6821\u9A8C\u5931\u8D25");
+    } catch (error) {
+      signal.throwIfAborted();
+      const message = channel.label + " \xB7 " + issue(error);
+      errors.push(message);
+      log("warn", message);
+      continue;
+    }
+    signal.throwIfAborted();
+    progress({ stage: "verify", source: channel.label, received: size, size });
+    const tmp = dest + "." + randomUUID3() + ".tmp";
+    await writeFile2(tmp, bytes, { flag: "wx", mode: 384 });
+    await rename2(tmp, dest);
+    if (digest(await readFile3(dest)) !== sha256) throw new Error("\u843D\u76D8\u540E\u7684\u5B89\u88C5\u5305\u6821\u9A8C\u5931\u8D25");
+    log("info", channel.label + " \u6821\u9A8C\u901A\u8FC7 " + sha256);
+    return dest;
+  }
+  throw new Error("\u5B89\u88C5\u5305\u4E0B\u8F7D\u5931\u8D25\u3002" + errors.join("\uFF1B"));
+}
+
+// lib/plugin-updater.js
+var PERIOD = 30 * 6e4;
+var RETRY = 5 * 6e4;
+function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writeJson2, log, emit: emit2, channels, publicKey, githubApi, autoInstall }) {
+  const lifetime2 = new AbortController();
+  const signal = lifetime2.signal;
+  let source, file, record, result, pending, timer, download, progress, restart, installed;
+  let failureAt = 0;
+  const options = () => ({ channels: channels ?? releaseChannels(), request, signal, log, publicKey, githubApi });
+  const summary = (entry, extra) => {
+    const { latest, manifest, source: line, at } = entry;
+    const { version, name: name2 } = source.base;
+    const newer = compareVersions(latest, version) > 0;
+    const manual = !manifest || typeof manager()?.installBundle !== "function";
+    const hint = newer && manual ? !manifest ? "\u7F3A\u5C11\u6709\u6548\u7684\u7B7E\u540D\u6E05\u5355\uFF0C\u5DF2\u6682\u505C\u5E94\u7528\u5185\u5B89\u88C5\uFF0C\u8BF7\u67E5\u770B\u53D1\u5E03\u8BF4\u660E\u3002" : "\u5F53\u524D\u5BBF\u4E3B\u4E0D\u652F\u6301\u5E94\u7528\u5185\u5B89\u88C5\u3002" : void 0;
+    return {
+      name: name2,
+      version,
+      latest,
+      checked: true,
+      at,
+      source: line,
+      updateAvailable: newer,
+      reason: newer ? "newer-published" : "up-to-date",
+      manual,
+      hint,
+      releaseUrl: "https://github.com/" + REPOSITORY + "/releases/tag/v" + latest,
+      ...manifest ? { size: manifest.size, notes: manifest.notes, publishedAt: manifest.publishedAt } : {},
+      ...extra
+    };
+  };
+  const snapshot = () => ({ result, checking: Boolean(pending), progress, restartRequired: Boolean(restart) });
+  const schedule = (ms) => {
+    clearTimeout(timer);
+    if (signal.aborted || installed || !source?.base) return;
+    timer = setTimeout(async () => {
+      try {
+        const next = await check(true);
+        if (!signal.aborted && autoInstall && next.updateAvailable && !next.manual && !next.stale && !download) {
+          const out = await autoInstall(next.latest);
+          if (!out.ok) throw new Error(out.hint || out.reason);
+        }
+      } catch (err) {
+        report(err);
+      }
+    }, ms);
+    timer.unref?.();
+  };
+  const report = (err) => {
+    if (signal.aborted) return;
+    log("warn", err.message);
+    emit2({ kind: "update-check", target: "plugin", outcome: "service-error", error: err.message });
+  };
+  async function initialize() {
+    source = await resolveSelfSource(moduleUrl);
+    if (!source.base) {
+      result = source;
+      return;
+    }
+    const { name: name2, version, profileDir } = source.base;
+    if (name2 !== PACKAGE || !source.archive && !source.git && !/^(?:latest|[~^]?\d+\.\d+\.\d+)$/.test(source.spec)) {
+      result = { name: name2, version, reason: "unknown-profile", checked: false, updateAvailable: false, hint: "\u5B89\u88C5\u6765\u6E90\u65E0\u6CD5\u6838\u5BF9\uFF0C\u8BF7\u624B\u52A8\u68C0\u67E5\u53D1\u5E03\u9875" };
+      source = null;
+      return;
+    }
+    const id = createHash2("sha256").update(JSON.stringify([profileDir, version, source.spec])).digest("hex");
+    file = path6.join(dir, "plugin-updates", id + ".json");
+    try {
+      const cached = JSON.parse(await readFile4(file, "utf8"));
+      if (!stableVersion(cached.latest) || !Number.isSafeInteger(cached.at) || cached.at > Date.now() || typeof cached.source !== "string" || cached.at <= 0) throw new Error("\u66F4\u65B0\u65F6\u95F4\u6216\u7248\u672C\u65E0\u6548");
+      const manifest = cached.manifest ? verifiedManifest(cached.manifest, publicKey) : null;
+      if (manifest ? manifest.version !== cached.latest : compareVersions(cached.latest, version) > 0) throw new Error("\u7F13\u5B58\u7248\u672C\u7F3A\u5C11\u5339\u914D\u7684\u7B7E\u540D");
+      record = {
+        latest: cached.latest,
+        source: cached.source,
+        at: cached.at,
+        manifest,
+        available: Array.isArray(cached.available) ? cached.available : [cached.source]
+      };
+      result = summary(record, { cached: true });
+    } catch (err) {
+      if (err.code !== "ENOENT") report(new Error("\u63D2\u4EF6\u66F4\u65B0\u7F13\u5B58\u8BFB\u53D6\u5931\u8D25\uFF1A" + err.message));
+    }
+    schedule(record && !autoInstall ? Math.max(0, record.at + PERIOD - Date.now()) : 0);
+  }
+  let ready;
+  function start() {
+    return ready ??= initialize().catch((error) => {
+      result = { checked: false, updateAvailable: false, reason: "lookup-failed", hint: "\u66F4\u65B0\u670D\u52A1\u542F\u52A8\u5931\u8D25\uFF1A" + error.message };
+      ready = null;
+      throw error;
+    });
+  }
+  async function refresh() {
+    try {
+      const found = await discoverRelease({ ...options(), signal: AbortSignal.any([signal, AbortSignal.timeout(38e3)]) });
+      signal.throwIfAborted();
+      if (record?.manifest && (compareVersions(found.latest, record.latest) < 0 || found.latest === record.latest && found.manifest?.sha256 !== record.manifest.sha256)) {
+        throw new Error("\u5F53\u524D\u6765\u6E90\u7684\u7248\u672C\u8F83\u65E7\u6216\u6458\u8981\u53D8\u5316\uFF0C\u4FDD\u7559\u5DF2\u9A8C\u8BC1\u7684\u7248\u672C");
+      }
+      const next = { ...found, at: Date.now() };
+      const status = summary(next);
+      if (!next.manifest && status.updateAvailable) {
+        result = status;
+      } else {
+        await writeJson2(file, next);
+        record = next;
+        result = status;
+      }
+      failureAt = 0;
+    } catch (err) {
+      signal.throwIfAborted();
+      failureAt = Date.now();
+      const hint = "\u672C\u6B21\u68C0\u67E5\u5931\u8D25\uFF1A" + err.message;
+      result = record?.manifest && compareVersions(record.latest, source.base.version) > 0 ? summary(record, { cached: true, stale: true, hint }) : { version: source.base.version, checked: true, latest: null, reason: "lookup-failed", hint, updateAvailable: false };
+      log("warn", hint);
+    }
+    emit2({
+      kind: "update-check",
+      target: "plugin",
+      version: result.version,
+      latest: result.latest,
+      source: result.source,
+      outcome: failureAt ? "lookup-failed" : result.reason,
+      ...failureAt ? { error: result.hint } : {}
+    });
+    schedule(failureAt ? RETRY : PERIOD);
+    return result;
+  }
+  async function check(force = false) {
+    await start();
+    signal.throwIfAborted();
+    if (!source?.base || installed || download) return result;
+    if (pending) return pending;
+    if (!force && result && Date.now() < (failureAt ? failureAt + RETRY : result.at + PERIOD)) return result;
+    clearTimeout(timer);
+    pending = refresh().finally(() => {
+      pending = null;
+    });
+    return pending;
+  }
+  async function install(expectedVersion) {
+    const current = await check(false);
+    if (download || installed) throw Object.assign(new Error("\u5DF2\u6709\u63D2\u4EF6\u5B89\u88C5\u4EFB\u52A1\u6216\u6B63\u5728\u7B49\u5F85\u91CD\u542F"), { status: 409 });
+    if (!current?.updateAvailable || current.manual || !record?.manifest) {
+      return { ok: false, updated: false, reason: current?.reason, hint: current?.hint || "\u8BF7\u91CD\u65B0\u68C0\u67E5\u63D2\u4EF6\u66F4\u65B0" };
+    }
+    if (expectedVersion !== current.latest || expectedVersion !== record.manifest.version) {
+      return { ok: false, updated: false, reason: "version-changed", hint: "\u76EE\u6807\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5" };
+    }
+    const active2 = await resolveSelfSource(moduleUrl);
+    signal.throwIfAborted();
+    if (active2.spec !== source.spec || active2.base?.version !== source.base.version) throw new Error("\u63D2\u4EF6\u5B89\u88C5\u6765\u6E90\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u542F DSH");
+    if (download || installed || pending || result !== current) throw new Error("\u66F4\u65B0\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
+    clearTimeout(timer);
+    download = new AbortController();
+    const taskSignal = AbortSignal.any([signal, download.signal]);
+    try {
+      const routes = options();
+      const available = new Set(record.available ?? [record.source]);
+      routes.channels = [...routes.channels].sort((a, b) => Number(available.has(b.label)) - Number(available.has(a.label)));
+      const dest = await stageRelease({
+        ...routes,
+        manifest: record.manifest,
+        signal: taskSignal,
+        directory: path6.join(dir, "plugin-updates", "packages"),
+        progress: (state) => {
+          progress = state;
+        }
+      });
+      taskSignal.throwIfAborted();
+      progress = { ...progress, stage: "install" };
+      const out = await installVerifiedArchive(manager(), dest, current);
+      if (out.updated) {
+        restart = out.restartRequired;
+        installed = true;
+        result = { ...current, updateAvailable: false, restartRequired: restart, reason: restart ? "restart-required" : "installed", hint: out.hint };
+      }
+      return out;
+    } finally {
+      progress = null;
+      download = null;
+      if (!installed) schedule(PERIOD);
+    }
+  }
+  function cancel() {
+    if (!download || progress?.stage === "install") throw Object.assign(new Error("\u5F53\u524D\u6CA1\u6709\u53EF\u4EE5\u53D6\u6D88\u7684\u4E0B\u8F7D"), { status: 409 });
+    download.abort(new Error("\u5DF2\u53D6\u6D88\u63D2\u4EF6\u4E0B\u8F7D"));
+  }
+  function stop() {
+    clearTimeout(timer);
+    lifetime2.abort(new Error("\u63D2\u4EF6\u5DF2\u5378\u8F7D"));
+  }
+  return { start, check, install, snapshot, cancel, stop };
 }
 
 // lib/skill-market.js
 import nodeFs from "node:fs/promises";
-import path7 from "node:path";
-import { createHash as createHash3 } from "node:crypto";
+import path9 from "node:path";
+import { createHash as createHash5 } from "node:crypto";
 
 // lib/skill-changes.js
-import { createHash as createHash2, randomUUID as randomUUID3 } from "node:crypto";
+import { createHash as createHash4, randomUUID as randomUUID4 } from "node:crypto";
 import fs5 from "node:fs/promises";
 import { setTimeout as wait2 } from "node:timers/promises";
-import path6 from "node:path";
+import path8 from "node:path";
 
 // lib/skills.js
 import os2 from "node:os";
-import path5 from "node:path";
-import { createHash } from "node:crypto";
+import path7 from "node:path";
+import { createHash as createHash3 } from "node:crypto";
 var SKILL_FILE = "SKILL.md";
 function findSkillManifest(paths, prefix = "") {
   const name2 = SKILL_FILE.toLowerCase();
@@ -5473,8 +5675,8 @@ function skillSourcePage({ pageUrl, homepage, repository, source, marketId } = {
   if (claw) return `https://clawhub.ai/${claw[1]}/skills/${claw[2]}`;
   const official = /^official:([\w.-]+)$/.exec(id);
   if (official && official[1] !== "." && official[1] !== "..") return `https://github.com/anthropics/skills/tree/main/skills/${official[1]}`;
-  const github = /^github:([\w-]+)\/([\w.-]+)(?::.*)?$/.exec(id);
-  if (github && github[2] !== "." && github[2] !== "..") return `https://github.com/${github[1]}/${github[2]}`;
+  const github2 = /^github:([\w-]+)\/([\w.-]+)(?::.*)?$/.exec(id);
+  if (github2 && github2[2] !== "." && github2[2] !== "..") return `https://github.com/${github2[1]}/${github2[2]}`;
   return webSkillUrl(homepage)?.href ?? webSkillUrl(repository)?.href;
 }
 async function readSkillIconFile(dir, relative, fs10, limit) {
@@ -5482,9 +5684,9 @@ async function readSkillIconFile(dir, relative, fs10, limit) {
     throw new Error("\u56FE\u6807\u8DEF\u5F84\u5FC5\u987B\u5728\u6280\u80FD\u76EE\u5F55\u5185");
   }
   const root = await fs10.realpath(dir);
-  const file = await fs10.realpath(path5.join(dir, relative));
-  const inside = path5.relative(root, file);
-  if (!inside || inside === ".." || inside.startsWith(".." + path5.sep) || path5.isAbsolute(inside)) {
+  const file = await fs10.realpath(path7.join(dir, relative));
+  const inside = path7.relative(root, file);
+  if (!inside || inside === ".." || inside.startsWith(".." + path7.sep) || path7.isAbsolute(inside)) {
     throw new Error("\u56FE\u6807\u8DEF\u5F84\u8D85\u51FA\u6280\u80FD\u76EE\u5F55");
   }
   const stat3 = await fs10.stat(file);
@@ -5522,7 +5724,7 @@ async function skillIconMeta(meta, text, dir, fs10, inventoryOnly, hasInterface)
         const paths = [ui?.icon_large, ui?.icon_small].filter((value) => typeof value === "string" && value.trim());
         for (const value of paths) {
           const file = value.trim().replace(/^\.\//, "");
-          if (Object.hasOwn(SKILL_ICON_TYPES, path5.extname(file).toLowerCase())) declared.push(file);
+          if (Object.hasOwn(SKILL_ICON_TYPES, path7.extname(file).toLowerCase())) declared.push(file);
         }
         if (paths.length && !declared.length) issues.push("agents/openai.yaml \u672A\u63D0\u4F9B\u53D7\u652F\u6301\u7684\u4F4D\u56FE\u56FE\u6807");
       } catch (error) {
@@ -5531,7 +5733,7 @@ async function skillIconMeta(meta, text, dir, fs10, inventoryOnly, hasInterface)
     }
     for (const candidate of /* @__PURE__ */ new Set([...declared, "icon.png", "icon.webp", "logo.png"])) {
       try {
-        const mime = SKILL_ICON_TYPES[path5.extname(candidate).toLowerCase()];
+        const mime = SKILL_ICON_TYPES[path7.extname(candidate).toLowerCase()];
         if (!mime) throw new Error("\u6280\u80FD\u5185\u7684\u56FE\u6807\u987B\u4E3A PNG\u3001WebP\u3001JPEG \u6216 GIF");
         const data = await readSkillIconFile(dir, candidate, fs10, SKILL_ICON_BYTES);
         icon = `data:image/${mime};base64,${data.toString("base64")}`;
@@ -5614,12 +5816,12 @@ async function skillIconMeta(meta, text, dir, fs10, inventoryOnly, hasInterface)
 }
 var MAX_FILES_PER_SKILL = 500;
 function skillRoots({ dshHome, home: home2 = os2.homedir() } = {}) {
-  const base = dshHome ?? process.env.DSH_HOME ?? path5.join(home2, ".dsh");
+  const base = dshHome ?? process.env.DSH_HOME ?? path7.join(home2, ".dsh");
   return [
-    { id: "plugin", label: "\u672C\u63D2\u4EF6", dir: path5.join(base, "skills"), note: "\u672C\u63D2\u4EF6\u5199\u5165" },
-    { id: "user", label: "\u672C\u673A", dir: path5.join(home2, ".agents", "skills"), note: "\u5BBF\u4E3B\u542F\u52A8\u65F6\u8BFB\u53D6" },
-    { id: "claude", label: "Claude", dir: path5.join(home2, ".claude", "skills"), note: "Claude Code \u7684\u76EE\u5F55" },
-    { id: "codex", label: "Codex", dir: path5.join(home2, ".codex", "skills"), note: "Codex CLI \u7684\u76EE\u5F55" }
+    { id: "plugin", label: "\u672C\u63D2\u4EF6", dir: path7.join(base, "skills"), note: "\u672C\u63D2\u4EF6\u5199\u5165" },
+    { id: "user", label: "\u672C\u673A", dir: path7.join(home2, ".agents", "skills"), note: "\u5BBF\u4E3B\u542F\u52A8\u65F6\u8BFB\u53D6" },
+    { id: "claude", label: "Claude", dir: path7.join(home2, ".claude", "skills"), note: "Claude Code \u7684\u76EE\u5F55" },
+    { id: "codex", label: "Codex", dir: path7.join(home2, ".codex", "skills"), note: "Codex CLI \u7684\u76EE\u5F55" }
   ];
 }
 var TRASH_DIR = "skills-trash";
@@ -5710,13 +5912,13 @@ async function measure(dir, fs10, signal) {
     for (const entry of entries) {
       signal?.throwIfAborted();
       if (files >= MAX_FILES_PER_SKILL) break;
-      const full = path5.join(current, entry.name);
+      const full = path7.join(current, entry.name);
       if (entry.isDirectory()) {
         queue.push(full);
         continue;
       }
       if (!entry.isFile() || current === dir && entry.name === SKILL_ICON_METADATA) continue;
-      if (entry.name === "openai.yaml" && full === path5.join(dir, SKILL_INTERFACE)) hasInterface = true;
+      if (entry.name === "openai.yaml" && full === path7.join(dir, SKILL_INTERFACE)) hasInterface = true;
       files += 1;
       try {
         const stat3 = await fs10.stat(full);
@@ -5741,8 +5943,8 @@ async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
   const dirs = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && (selectedId === void 0 || root.id + ":" + entry.name === selectedId)).map((entry) => entry.name).sort((a, b) => a.localeCompare(b));
   const results = await mapLimited(dirs, 8, async (name2) => {
     signal?.throwIfAborted();
-    const dir = path5.join(root.dir, name2);
-    let file = path5.join(dir, SKILL_FILE);
+    const dir = path7.join(root.dir, name2);
+    let file = path7.join(dir, SKILL_FILE);
     let text;
     let modifiedAt = null;
     try {
@@ -5753,7 +5955,7 @@ async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
         const files = await fs10.readdir(dir, { withFileTypes: true });
         const manifest = findSkillManifest(files.filter((entry) => entry.isFile()).map((entry) => entry.name));
         if (!manifest) return;
-        file = path5.join(dir, manifest);
+        file = path7.join(dir, manifest);
         text = await fs10.readFile(file, "utf8");
       }
     } catch (error) {
@@ -5762,18 +5964,18 @@ async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
       }
       return;
     }
-    let issue;
+    let issue2;
     if (!inventoryOnly) {
       try {
         const stat3 = await fs10.stat(file);
         modifiedAt = stat3?.mtime ? stat3.mtime.toISOString() : null;
       } catch (error) {
-        issue = `${name2}/${SKILL_FILE} \u5C5E\u6027\u8BFB\u53D6\u5931\u8D25\uFF1A${String(error?.message ?? error)}`;
+        issue2 = `${name2}/${SKILL_FILE} \u5C5E\u6027\u8BFB\u53D6\u5931\u8D25\uFF1A${String(error?.message ?? error)}`;
       }
     }
     const meta = parseFrontmatter(text);
     const { issues: issues2 = [], hasInterface, ...size } = inventoryOnly ? {} : await measure(dir, fs10, signal);
-    if (issue) issues2.unshift(issue);
+    if (issue2) issues2.unshift(issue2);
     signal?.throwIfAborted();
     const skill = {
       id: `${root.id}:${name2}`,
@@ -5793,7 +5995,7 @@ async function readRoot(root, fs10, signal, inventoryOnly, selectedId) {
       modifiedAt,
       dir
     };
-    skill.registrationId = createHash("sha256").update(JSON.stringify([
+    skill.registrationId = createHash3("sha256").update(JSON.stringify([
       skill.id,
       text,
       skill.marketId,
@@ -5887,15 +6089,15 @@ async function moveToTrash({ skill, trashRoot, stamp: stamp2, fs: fs10 } = {}) {
   if (!skill || typeof skill.dir !== "string" || !skill.dir) return { ok: false, error: "unknown skill" };
   if (!trashRoot || !stamp2) return { ok: false, error: "no trash directory" };
   const impl = fs10 ?? (await import("node:fs")).promises;
-  const folder = path5.join(String(trashRoot), String(stamp2));
-  let dest = path5.join(folder, `${skill.root}-${skill.dirName}`);
-  const source = path5.resolve(skill.dir);
+  const folder = path7.join(String(trashRoot), String(stamp2));
+  let dest = path7.join(folder, `${skill.root}-${skill.dirName}`);
+  const source = path7.resolve(skill.dir);
   const key = process.platform === "win32" ? source.toLowerCase() : source;
   if (trashMoves.has(key)) return { ok: false, status: 409, error: "\u6B64 Skill \u6B63\u5728\u79FB\u9664" };
   trashMoves.add(key);
   try {
     for (let suffix = 2; await statIfPresent(impl, dest); suffix += 1) {
-      dest = path5.join(folder, `${skill.root}-${skill.dirName}-${suffix}`);
+      dest = path7.join(folder, `${skill.root}-${skill.dirName}-${suffix}`);
     }
     for (const dir of [trashRoot, folder]) {
       const info = await statIfPresent(impl, dir);
@@ -5908,7 +6110,7 @@ async function moveToTrash({ skill, trashRoot, stamp: stamp2, fs: fs10 } = {}) {
   }
 }
 async function transferSkillFolder(impl, source, dest) {
-  const folder = path5.dirname(dest);
+  const folder = path7.dirname(dest);
   if (await statIfPresent(impl, dest)) throw Object.assign(new Error("\u76EE\u6807\u76EE\u5F55\u5DF2\u5B58\u5728\uFF1A" + dest), { status: 409 });
   try {
     await impl.rename(source, dest);
@@ -5916,8 +6118,8 @@ async function transferSkillFolder(impl, source, dest) {
   } catch (error) {
     if (error?.code !== "EXDEV") throw error;
   }
-  const retirement = await impl.mkdtemp(path5.join(path5.dirname(source), ".skill-trash-"));
-  const retired = path5.join(retirement, "skill");
+  const retirement = await impl.mkdtemp(path7.join(path7.dirname(source), ".skill-trash-"));
+  const retired = path7.join(retirement, "skill");
   try {
     await impl.rename(source, retired);
   } catch (error) {
@@ -5931,8 +6133,8 @@ async function transferSkillFolder(impl, source, dest) {
   const warnings = [];
   let stage;
   try {
-    stage = await impl.mkdtemp(path5.join(folder, ".copy-"));
-    const copy = path5.join(stage, "skill");
+    stage = await impl.mkdtemp(path7.join(folder, ".copy-"));
+    const copy = path7.join(stage, "skill");
     await impl.cp(retired, copy, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true });
     if (await statIfPresent(impl, dest)) throw new Error("\u76EE\u6807\u8DEF\u5F84\u5DF2\u88AB\u5360\u7528\uFF0C\u8BF7\u91CD\u8BD5");
     await impl.rename(copy, dest);
@@ -5980,9 +6182,9 @@ async function statIfPresent(fs10, target) {
   }
 }
 async function marketSkillTarget(root, folder, marketId, fs10) {
-  const primary = path5.join(root, folder);
-  const suffix = createHash("sha256").update(marketId).digest("hex").slice(0, 16);
-  const alternate = path5.join(root, `${folder.slice(0, 200)}--${suffix}`);
+  const primary = path7.join(root, folder);
+  const suffix = createHash3("sha256").update(marketId).digest("hex").slice(0, 16);
+  const alternate = path7.join(root, `${folder.slice(0, 200)}--${suffix}`);
   const occupied = await statIfPresent(fs10, alternate);
   if (occupied) throw Object.assign(new Error(`Skill \u5B89\u88C5\u76EE\u5F55\u5DF2\u5B58\u5728\uFF1A${alternate}`), { status: 409 });
   const current = await statIfPresent(fs10, primary);
@@ -6005,16 +6207,16 @@ function conflict2(message) {
   return Object.assign(new Error(message), { status: 409 });
 }
 async function skillSnapshot(dir) {
-  const hash = createHash2("sha256");
+  const hash = createHash4("sha256");
   let bytes = 0;
   let files = 0;
   async function visit(folder) {
     const stat3 = await fs5.lstat(folder);
     if (!stat3.isDirectory() || stat3.isSymbolicLink()) throw conflict2("\u6280\u80FD\u76EE\u5F55\u542B\u6709\u94FE\u63A5\u6216\u4E0D\u662F\u666E\u901A\u76EE\u5F55");
     for (const name2 of (await fs5.readdir(folder)).sort()) {
-      const file = path6.join(folder, name2);
+      const file = path8.join(folder, name2);
       const info = await fs5.lstat(file);
-      const relative = path6.relative(dir, file).split(path6.sep).join("/");
+      const relative = path8.relative(dir, file).split(path8.sep).join("/");
       hash.update(JSON.stringify([relative, info.mode]));
       if (info.isDirectory() && !info.isSymbolicLink()) {
         await visit(file);
@@ -6023,14 +6225,14 @@ async function skillSnapshot(dir) {
       if (!info.isFile()) throw conflict2("\u8BF7\u5148\u624B\u52A8\u68C0\u67E5\u94FE\u63A5\u6216\u7279\u6B8A\u6587\u4EF6\uFF1A" + relative);
       bytes += info.size;
       if (++files > 1e4 || bytes > 128 * 1024 * 1024) throw conflict2("\u672C\u5730\u6280\u80FD\u76EE\u5F55\u8D85\u8FC7 10000 \u4E2A\u6587\u4EF6\u6216 128 MiB\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9");
-      hash.update(createHash2("sha256").update(await fs5.readFile(file)).digest());
+      hash.update(createHash4("sha256").update(await fs5.readFile(file)).digest());
     }
   }
   await visit(dir);
   return { digest: hash.digest("hex"), files, bytes };
 }
 async function receiptAt(dir, marketId) {
-  const receipt = JSON.parse(await fs5.readFile(path6.join(dir, SKILL_ICON_METADATA), "utf8"));
+  const receipt = JSON.parse(await fs5.readFile(path8.join(dir, SKILL_ICON_METADATA), "utf8"));
   if (!marketId || receipt.marketId !== marketId) throw conflict2("\u5B89\u88C5\u6765\u6E90\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
   return receipt;
 }
@@ -6041,7 +6243,7 @@ async function assertUnchanged(skill, expected) {
 }
 function backupPath(dir, id) {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw conflict2("\u5907\u4EFD\u6807\u8BC6\u65E0\u6548");
-  return path6.join(path6.dirname(dir), ".overall-mcp-backup-" + id);
+  return path8.join(path8.dirname(dir), ".overall-mcp-backup-" + id);
 }
 async function moveSkillDirectory(io, source, target) {
   const delays = [100, 250, 600];
@@ -6078,14 +6280,14 @@ async function swap(skill, next, backup, expected) {
   }
 }
 async function activateSkill({ skill, staged, expected }) {
-  if (path6.dirname(skill.dir) !== path6.dirname(staged) || skill.dir === staged) throw conflict2("\u6682\u5B58\u76EE\u5F55\u65E0\u6548");
+  if (path8.dirname(skill.dir) !== path8.dirname(staged) || skill.dir === staged) throw conflict2("\u6682\u5B58\u76EE\u5F55\u65E0\u6548");
   await skillSnapshot(staged);
   const receipt = await receiptAt(staged, skill.marketId);
-  if (!(await fs5.lstat(path6.join(staged, SKILL_FILE))).isFile()) throw conflict2("\u5B89\u88C5\u5305\u7F3A\u5C11 SKILL.md");
-  const id = randomUUID3();
+  if (!(await fs5.lstat(path8.join(staged, SKILL_FILE))).isFile()) throw conflict2("\u5B89\u88C5\u5305\u7F3A\u5C11 SKILL.md");
+  const id = randomUUID4();
   const backup = backupPath(skill.dir, id);
   receipt.previous = { id, digest: expected, skillId: skill.id };
-  await fs5.writeFile(path6.join(staged, SKILL_ICON_METADATA), JSON.stringify(receipt));
+  await fs5.writeFile(path8.join(staged, SKILL_ICON_METADATA), JSON.stringify(receipt));
   const snapshot = await skillSnapshot(staged);
   await swap(skill, staged, backup, expected);
   return { backup, snapshot, rollbackId: id, version: receipt.marketCommit ?? receipt.marketVersion };
@@ -6098,7 +6300,7 @@ async function restoreSkill({ skill, expected, rollbackId }) {
   const snapshot = await skillSnapshot(next);
   if (snapshot.digest !== previous.digest) throw conflict2("\u5907\u4EFD\u5185\u5BB9\u5DF2\u53D8\u5316\uFF0C\u5DF2\u505C\u6B62\u56DE\u6EDA");
   const old = await receiptAt(next, skill.marketId);
-  const backup = backupPath(skill.dir, randomUUID3());
+  const backup = backupPath(skill.dir, randomUUID4());
   await swap(skill, next, backup, expected);
   return { backup, snapshot, rollbackId: old.previous?.id, version: old.marketCommit ?? old.marketVersion };
 }
@@ -6175,8 +6377,8 @@ function readZipFiles(buffer, { accept } = {}) {
   let unpacked = 0;
   for (const entry of entries) {
     if (entry.isDirectory) continue;
-    const path12 = safeName(entry.name);
-    if (!path12) {
+    const path14 = safeName(entry.name);
+    if (!path14) {
       skipped.push({ name: entry.name, reason: "unsafe path" });
       continue;
     }
@@ -6192,7 +6394,7 @@ function readZipFiles(buffer, { accept } = {}) {
       skipped.push({ name: entry.name, reason: `compression method ${entry.method}` });
       continue;
     }
-    if (!accept || accept(path12)) {
+    if (!accept || accept(path14)) {
       const remaining = MAX_UNPACKED_BYTES - unpacked;
       if (entry.uncompressedSize > remaining) {
         return { files: [], skipped, error: `archive expands past ${MAX_UNPACKED_BYTES} bytes` };
@@ -6214,19 +6416,19 @@ function readZipFiles(buffer, { accept } = {}) {
       let bytes;
       try {
         if (entry.method === 0 && raw.length > Math.min(entry.uncompressedSize, remaining)) {
-          return { files: [], skipped, error: `invalid expansion size: ${path12}` };
+          return { files: [], skipped, error: `invalid expansion size: ${path14}` };
         }
         bytes = entry.method === 0 ? Buffer.from(raw) : zlib.inflateRawSync(raw, {
           maxOutputLength: Math.max(1, Math.min(entry.uncompressedSize, remaining))
         });
       } catch (inflateError) {
-        return { files: [], skipped, error: `inflate failed for ${path12}: ${inflateError.message}` };
+        return { files: [], skipped, error: `inflate failed for ${path14}: ${inflateError.message}` };
       }
       if (bytes.length !== entry.uncompressedSize || bytes.length > remaining) {
-        return { files: [], skipped, error: `invalid expansion size: ${path12}` };
+        return { files: [], skipped, error: `invalid expansion size: ${path14}` };
       }
       unpacked += bytes.length;
-      files.push({ path: path12, bytes });
+      files.push({ path: path14, bytes });
     } else {
       skipped.push({ name: entry.name, reason: "filtered" });
     }
@@ -7917,9 +8119,9 @@ async function loadGithub({ refresh = false, state, query, limit }) {
       return {
         id: `github:${repo.full_name}:${dir || "."}`,
         source: "github",
-        name: dir ? path7.posix.basename(dir) : repo.name,
-        title: dir ? path7.posix.basename(dir) : repo.name,
-        summary: clip2(path7.posix.dirname(dir) === "." ? repo.name : `${dir} \xB7 ${repo.full_name}`, 120),
+        name: dir ? path9.posix.basename(dir) : repo.name,
+        title: dir ? path9.posix.basename(dir) : repo.name,
+        summary: clip2(path9.posix.dirname(dir) === "." ? repo.name : `${dir} \xB7 ${repo.full_name}`, 120),
         repo: repo.full_name,
         icon: githubOwnerIcon(repo.owner?.login ?? repo.full_name?.split("/")[0]),
         pageUrl: hit.html_url,
@@ -7954,10 +8156,10 @@ function installedSkillTarget(skill) {
   const id = skill.marketId;
   if (!id) return { reason: "\u672A\u8BB0\u5F55\u5E02\u573A\u6765\u6E90" };
   if (id.startsWith("github:") || id.startsWith("official:")) {
-    const github = /^github:([\w.-]+\/[\w.-]+)(?::(.*))?$/.exec(id);
+    const github2 = /^github:([\w.-]+\/[\w.-]+)(?::(.*))?$/.exec(id);
     const official = /^official:([\w-]+)$/.exec(id);
-    const repo = github?.[1] ?? (official ? OFFICIAL_REPO : null);
-    const dir = official ? `skills/${official[1]}` : github?.[2] === "." ? "" : github?.[2] ?? "";
+    const repo = github2?.[1] ?? (official ? OFFICIAL_REPO : null);
+    const dir = official ? `skills/${official[1]}` : github2?.[2] === "." ? "" : github2?.[2] ?? "";
     if (!repo || repo.split("/").some((part) => part === "." || part === "..") || dir && dir.split("/").some((part) => !part || part === "." || part === "..")) {
       return { reason: "\u672A\u8BB0\u5F55\u6709\u6548\u7684 GitHub \u6280\u80FD\u76EE\u5F55" };
     }
@@ -8010,13 +8212,13 @@ function githubSkillTreeRevision(body, dir) {
     throw new Error(`GitHub \u76EE\u5F55 ${dir || "\u6839\u76EE\u5F55"} \u672A\u627E\u5230 SKILL.md`);
   }
   if (!dir) {
-    const files = body.tree.map(({ path: path12, mode, sha }) => {
-      if (typeof path12 !== "string" || typeof mode !== "string" || !/^[a-f\d]{40}$/i.test(sha ?? "")) {
+    const files = body.tree.map(({ path: path14, mode, sha }) => {
+      if (typeof path14 !== "string" || typeof mode !== "string" || !/^[a-f\d]{40}$/i.test(sha ?? "")) {
         throw new Error("GitHub \u6587\u4EF6\u6811\u5305\u542B\u65E0\u6CD5\u6BD4\u8F83\u7684\u6761\u76EE");
       }
-      return [path12, mode, sha];
+      return [path14, mode, sha];
     }).sort((a, b) => a[0].localeCompare(b[0], "en"));
-    return createHash3("sha256").update(JSON.stringify(files)).digest("hex");
+    return createHash5("sha256").update(JSON.stringify(files)).digest("hex");
   }
   const revision = body.tree.find((entry) => entry.type === "tree" && entry.path === dir)?.sha;
   if (!/^[a-f\d]{40}$/i.test(revision ?? "")) throw new Error("GitHub \u672A\u8FD4\u56DE\u53EF\u6BD4\u8F83\u7684\u76EE\u5F55\u7248\u672C");
@@ -8050,7 +8252,7 @@ async function githubTree(target, state) {
 function githubSkillDirectories(blobs) {
   const dirs = /* @__PURE__ */ new Set();
   for (const file of blobs) {
-    if (typeof file !== "string" || path7.posix.basename(file).toLowerCase() !== "skill.md") continue;
+    if (typeof file !== "string" || path9.posix.basename(file).toLowerCase() !== "skill.md") continue;
     const parts = file.split("/");
     if (parts.some((part) => !part || part === "." || part === ".." || /[\\:\x00-\x1f]/.test(part))) continue;
     const dir = parts.slice(0, -1).join("/");
@@ -8324,16 +8526,16 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
     }
     if (!wanted.includes("github")) return { sources, items };
     const combined = withFeaturedGithubSkills(items, query);
-    const github = sources.find((row) => row.id === "github");
-    github.count = combined.filter((row) => row.source === "github").length;
-    github.featured = FEATURED_GITHUB_SKILL_COUNT;
+    const github2 = sources.find((row) => row.id === "github");
+    github2.count = combined.filter((row) => row.source === "github").length;
+    github2.featured = FEATURED_GITHUB_SKILL_COUNT;
     return { sources, items: combined };
   }
   async function repositorySkills(item) {
     const { repo } = item.install;
     const { commit, blobs } = await githubTree(item.install, state);
     const items = githubSkillDirectories(blobs).map((dir) => {
-      const name2 = dir ? path7.posix.basename(dir) : repo.split("/")[1];
+      const name2 = dir ? path9.posix.basename(dir) : repo.split("/")[1];
       const pageUrl = "https://github.com/" + repo + "/tree/" + commit + (dir ? "/" + dir.split("/").map(encodeURIComponent).join("/") : "");
       return {
         id: "github:" + repo + ":" + (dir || "."),
@@ -8353,7 +8555,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
       throw new Error(`unknown install kind ${kind}`);
     }
     if (!targetDir || typeof targetDir !== "string") throw new Error("no target directory");
-    const reservation = process.platform === "win32" ? path7.resolve(targetDir).toLowerCase() : path7.resolve(targetDir);
+    const reservation = process.platform === "win32" ? path9.resolve(targetDir).toLowerCase() : path9.resolve(targetDir);
     if (installing.has(reservation)) throw Object.assign(new Error("skill installation is already in progress"), { status: 409 });
     installing.add(reservation);
     let stage = null;
@@ -8387,18 +8589,18 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
       if (!manifest) {
         throw new Error("\u4E0B\u8F7D\u7ED3\u679C\u91CC\u6CA1\u6709 SKILL.md\uFF0C\u4E0D\u6562\u5F80 skill \u76EE\u5F55\u91CC\u653E");
       }
-      await fs10.mkdir(path7.dirname(targetDir), { recursive: true });
-      stage = await fs10.mkdtemp(path7.join(path7.dirname(targetDir), `.${path7.basename(targetDir)}.install-`));
+      await fs10.mkdir(path9.dirname(targetDir), { recursive: true });
+      stage = await fs10.mkdtemp(path9.join(path9.dirname(targetDir), `.${path9.basename(targetDir)}.install-`));
       const written = [];
       for (const file of files) {
         if (file.path.toLowerCase() === SKILL_ICON_METADATA) continue;
         const filename = file.path === manifest ? SKILL_FILE : file.path;
-        const destination = path7.join(stage, ...filename.split("/"));
-        const relative = path7.relative(stage, destination);
-        if (!relative || file.path.includes("\\") || file.path.includes(":") || relative.startsWith("..") || path7.isAbsolute(relative)) {
+        const destination = path9.join(stage, ...filename.split("/"));
+        const relative = path9.relative(stage, destination);
+        if (!relative || file.path.includes("\\") || file.path.includes(":") || relative.startsWith("..") || path9.isAbsolute(relative)) {
           throw new Error(` refusing to write outside the target: ${file.path}`);
         }
-        await fs10.mkdir(path7.dirname(destination), { recursive: true });
+        await fs10.mkdir(path9.dirname(destination), { recursive: true });
         await fs10.writeFile(destination, file.bytes, { flag: "wx" });
         written.push(filename);
       }
@@ -8408,7 +8610,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
       const iconCandidates = publisherIcons(item.homepage, item.pageUrl, item.repository);
       const pageUrl = commit ? "https://github.com/" + item.install.repo + "/tree/" + commit + (item.install.dir ? "/" + item.install.dir.split("/").map(encodeURIComponent).join("/") : "") : skillSourcePage({ ...item, marketId: item.id });
       if (item.id || pageUrl || icon || emoji || lucide || ownerAvatar || iconCandidates.length) {
-        await fs10.writeFile(path7.join(stage, SKILL_ICON_METADATA), JSON.stringify({
+        await fs10.writeFile(path9.join(stage, SKILL_ICON_METADATA), JSON.stringify({
           marketId: item.id,
           pageUrl,
           icon,
@@ -9236,13 +9438,13 @@ function createSkillQuery(rows, market) {
 }
 
 // index.js
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID7 } from "node:crypto";
 import { setTimeout as waitForRetry } from "node:timers/promises";
 
 // lib/skill-trash.js
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import fs6 from "node:fs/promises";
-import path8 from "node:path";
+import path10 from "node:path";
 var stampPattern = /^(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)-(\d\d)(?:-(\d{3})-[a-f0-9-]{36})?$/;
 function conflict3(message) {
   return Object.assign(new Error(message), { status: 409 });
@@ -9261,13 +9463,13 @@ async function directory2(folder) {
   return info;
 }
 async function inspect(trashRoot, stamp2, entry, roots) {
-  const parent = path8.join(trashRoot, stamp2);
-  const source = path8.join(parent, entry);
+  const parent = path10.join(trashRoot, stamp2);
+  const source = path10.join(parent, entry);
   const root = roots.find((row) => entry.startsWith(row.id + "-"));
   const dirName = root && entry.slice(root.id.length + 1);
   if (!root || !dirName || dirName.startsWith(".") || /[\\/:]/.test(dirName)) throw conflict3("\u65E0\u6CD5\u786E\u5B9A\u539F\u59CB\u5B89\u88C5\u76EE\u5F55");
-  const target = path8.join(root.dir, dirName);
-  if (path8.dirname(target) !== path8.resolve(root.dir)) throw conflict3("\u6062\u590D\u8DEF\u5F84\u65E0\u6548");
+  const target = path10.join(root.dir, dirName);
+  if (path10.dirname(target) !== path10.resolve(root.dir)) throw conflict3("\u6062\u590D\u8DEF\u5F84\u65E0\u6548");
   await directory2(trashRoot);
   await directory2(parent);
   const info = await directory2(source);
@@ -9275,17 +9477,17 @@ async function inspect(trashRoot, stamp2, entry, roots) {
   const files = await fs6.readdir(source, { withFileTypes: true });
   const manifest = findSkillManifest(files.filter((file) => file.isFile()).map((file) => file.name));
   if (!manifest) throw conflict3("\u56DE\u6536\u76EE\u5F55\u7F3A\u5C11 SKILL.md");
-  const meta = parseFrontmatter(await fs6.readFile(path8.join(source, manifest), "utf8"));
+  const meta = parseFrontmatter(await fs6.readFile(path10.join(source, manifest), "utf8"));
   const name2 = typeof meta.name === "string" && meta.name.trim() ? meta.name.trim() : dirName;
   let marketId;
   if (files.some((file) => file.name === SKILL_ICON_METADATA)) {
-    const receipt = JSON.parse(await fs6.readFile(path8.join(source, SKILL_ICON_METADATA), "utf8"));
+    const receipt = JSON.parse(await fs6.readFile(path10.join(source, SKILL_ICON_METADATA), "utf8"));
     marketId = receipt.marketId;
     if (marketId != null && (typeof marketId !== "string" || !marketId.trim())) throw conflict3("\u5B89\u88C5\u6765\u6E90\u6807\u8BC6\u65E0\u6548");
   }
   const [, date, hh, mm, ss, ms] = stampPattern.exec(stamp2);
   const removedAt = (/* @__PURE__ */ new Date(`${date}T${hh}:${mm}:${ss}.${ms ?? "000"}Z`)).toISOString();
-  const id = createHash4("sha256").update(JSON.stringify([stamp2, entry, info.dev, info.ino, info.ctimeMs, snapshot.digest])).digest("hex");
+  const id = createHash6("sha256").update(JSON.stringify([stamp2, entry, info.dev, info.ino, info.ctimeMs, snapshot.digest])).digest("hex");
   const rootInfo = await stat2(root.dir);
   let reason;
   if (rootInfo && (!rootInfo.isDirectory() || rootInfo.isSymbolicLink())) reason = "\u539F\u5B89\u88C5\u76EE\u5F55\u4E0D\u662F\u666E\u901A\u76EE\u5F55\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9";
@@ -9319,7 +9521,7 @@ function createSkillTrash({ trashRoot, roots }) {
         entries.push({ stamp: stamp2, entry: "", error: conflict3("\u4E0D\u652F\u6301\u7684\u56DE\u6536\u76EE\u5F55\u683C\u5F0F") });
         continue;
       }
-      const parent = path8.join(trashRoot, stamp2);
+      const parent = path10.join(trashRoot, stamp2);
       try {
         await directory2(parent);
         for (const entry of await fs6.readdir(parent)) entries.push({ stamp: stamp2, entry });
@@ -9334,12 +9536,12 @@ function createSkillTrash({ trashRoot, roots }) {
         const row = await inspect(trashRoot, stamp2, entry, roots);
         if (!row.reason) next.set(row.id, { stamp: stamp2, entry, skillId: row.skillId, marketId: row.marketId, root: row.root });
         return row;
-      } catch (issue) {
+      } catch (issue2) {
         return {
           id: stamp2 + "/" + entry,
           name: entry || stamp2,
-          source: path8.join(trashRoot, stamp2, entry),
-          reason: "\u9700\u624B\u52A8\u6838\u5BF9\uFF1A" + issue.message
+          source: path10.join(trashRoot, stamp2, entry),
+          reason: "\u9700\u624B\u52A8\u6838\u5BF9\uFF1A" + issue2.message
         };
       }
     });
@@ -9370,7 +9572,7 @@ function createSkillTrash({ trashRoot, roots }) {
       plans.delete(id);
       const warnings = out.warning ? [out.warning] : [];
       try {
-        await fs6.rmdir(path8.dirname(row.source));
+        await fs6.rmdir(path10.dirname(row.source));
       } catch (error) {
         if (!["ENOTEMPTY", "EEXIST", "ENOENT"].includes(error.code)) warnings.push("\u56DE\u6536\u76EE\u5F55\u6E05\u7406\u5931\u8D25\uFF1A" + error.message);
       }
@@ -9382,8 +9584,8 @@ function createSkillTrash({ trashRoot, roots }) {
 
 // lib/calls.js
 import fs7 from "node:fs/promises";
-import path9 from "node:path";
-import { randomUUID as randomUUID4 } from "node:crypto";
+import path11 from "node:path";
+import { randomUUID as randomUUID5 } from "node:crypto";
 var CALL_KEEP_MS = 7 * 24 * 60 * 60 * 1e3;
 var CALL_LIMIT_LINES = 2e4;
 var CALL_LIMIT_BYTES = 8 * 1024 * 1024;
@@ -9735,7 +9937,7 @@ var CallStore = class {
   }
   async drainPending() {
     if (!this.pending.length) return;
-    await fs7.mkdir(path9.dirname(this.file), { recursive: true });
+    await fs7.mkdir(path11.dirname(this.file), { recursive: true });
     let separator = "";
     let handle;
     try {
@@ -10075,9 +10277,9 @@ var CallStore = class {
       size += bytes;
       if (kept.length >= this.limits.lines) break;
     }
-    const tmp = `${this.file}.${randomUUID4()}.tmp`;
+    const tmp = `${this.file}.${randomUUID5()}.tmp`;
     try {
-      await fs7.mkdir(path9.dirname(this.file), { recursive: true });
+      await fs7.mkdir(path11.dirname(this.file), { recursive: true });
       await fs7.writeFile(tmp, kept.map((row) => JSON.stringify(row)).join("\n") + (kept.length > 0 ? "\n" : ""), { encoding: "utf8", flag: "wx", mode: 384 });
       await fs7.rename(tmp, this.file);
     } finally {
@@ -10127,8 +10329,8 @@ var CallStore = class {
 
 // lib/recommendations.js
 import fs8 from "node:fs/promises";
-import path10 from "node:path";
-import { randomUUID as randomUUID5 } from "node:crypto";
+import path12 from "node:path";
+import { randomUUID as randomUUID6 } from "node:crypto";
 var topics = /* @__PURE__ */ new Set(["dev", "search", "office", "content", "data", "knowledge", "agent", "design", "test", "cloud", "finance", "database", "git", "communication"]);
 var validTopics = (list) => Array.isArray(list) && list.length <= 4 && list.every((key) => topics.has(key));
 var validId = (id) => typeof id === "string" && id.length > 0 && id.length <= 512 && !/[\x00-\x1f]/.test(id);
@@ -10141,7 +10343,7 @@ function validPreference(space, action) {
   return validEvent({ kind: action?.kind, topics: action?.topics, at: 0 });
 }
 function recommendationStore(dir, log) {
-  const file = path10.join(dir, "recommendations.json");
+  const file = path12.join(dir, "recommendations.json");
   let pending = Promise.resolve();
   async function read() {
     let text;
@@ -10175,7 +10377,7 @@ function recommendationStore(dir, log) {
         data[space] = data[space].slice(-100);
       }
       await fs8.mkdir(dir, { recursive: true });
-      const tmp = file + "." + randomUUID5();
+      const tmp = file + "." + randomUUID6();
       try {
         await fs8.writeFile(tmp, JSON.stringify(data), { mode: 384 });
         await fs8.rename(tmp, file);
@@ -10198,7 +10400,7 @@ var name = "overall-mcp";
 var inject = ["tools"];
 var REGISTRY_VERSION = 1;
 var LOADED_AT = /* @__PURE__ */ new Date();
-var PLUGIN_DIR = path11.dirname(fileURLToPath2(import.meta.url));
+var PLUGIN_DIR = path13.dirname(fileURLToPath2(import.meta.url));
 var SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 var CONNECT_WAIT_MS = 8e3;
 var CONNECT_CONCURRENCY = 4;
@@ -10211,12 +10413,12 @@ var HEALTH_HANDSHAKE_WAIT_MS = 12e3;
 var MOUNT_RETRY_MS = [800, 2500];
 var TRANSIENT_MOUNT_ERROR = /ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ETIMEDOUT|ENETUNREACH|EAI_AGAIN|ENOTFOUND|socket hang up|fetch failed|network|timed out|aborted/i;
 function dataDir() {
-  const home2 = process.env.DSH_HOME || path11.join(os3.homedir(), ".dsh");
-  return path11.join(home2, "overall-mcp");
+  const home2 = process.env.DSH_HOME || path13.join(os3.homedir(), ".dsh");
+  return path13.join(home2, "overall-mcp");
 }
 var tempSerial = 0;
 async function writeJson(file, value) {
-  await fs9.mkdir(path11.dirname(file), { recursive: true, mode: 448 });
+  await fs9.mkdir(path13.dirname(file), { recursive: true, mode: 448 });
   tempSerial += 1;
   const tmp = `${file}.${process.pid}.${tempSerial}.tmp`;
   await fs9.writeFile(tmp, JSON.stringify(value, null, 2), { encoding: "utf8", mode: 384 });
@@ -10347,10 +10549,10 @@ function withJsonSafeOutput(definition) {
     }
   };
 }
-function collectPatterns(schema, path12 = "", found = []) {
+function collectPatterns(schema, path14 = "", found = []) {
   if (schema === null || typeof schema !== "object") return found;
   for (const [key, value] of Object.entries(schema)) {
-    const here = path12 ? `${path12}.${key}` : key;
+    const here = path14 ? `${path14}.${key}` : key;
     if (key === "pattern" && typeof value === "string") found.push({ path: here, pattern: value });
     else if (key === "patternProperties" && value && typeof value === "object") {
       for (const source of Object.keys(value)) found.push({ path: `${here}.${source}`, pattern: source });
@@ -10362,16 +10564,16 @@ function collectPatterns(schema, path12 = "", found = []) {
 async function apply(ctx) {
   const log = ctx.logger?.("overall-mcp") ?? ctx.logger;
   const dir = dataDir();
-  const registryFile = path11.join(dir, "registry.json");
-  const aboutI18nFile = path11.join(dir, "about-i18n.json");
-  const reportFile = path11.join(dir, "scan-report.json");
-  const eventsFile = path11.join(dir, "events.ndjson");
+  const registryFile = path13.join(dir, "registry.json");
+  const aboutI18nFile = path13.join(dir, "about-i18n.json");
+  const reportFile = path13.join(dir, "scan-report.json");
+  const eventsFile = path13.join(dir, "events.ndjson");
   setEventSink((event) => appendEvents(eventsFile, [event]), { onError: (error) => log?.error?.(`overall-mcp: ${error.message}`) });
-  const callsFile = path11.join(dir, "calls.jsonl");
+  const callsFile = path13.join(dir, "calls.jsonl");
   const callStore = new CallStore({ file: callsFile, onError: (error) => log?.error?.(`overall-mcp: ${error.message}`) });
   void callStore.load();
   const preferences = recommendationStore(dir, log);
-  const prefsFile = path11.join(dir, "ui-prefs.json");
+  const prefsFile = path13.join(dir, "ui-prefs.json");
   const CALL_MERGE_MAX = 7 * 24 * 3600 * 1e3;
   const readPrefs = async () => {
     try {
@@ -10442,9 +10644,9 @@ async function apply(ctx) {
     }
   };
   void refreshGithubAuth();
-  const installsFile = path11.join(dir, "installs.json");
+  const installsFile = path13.join(dir, "installs.json");
   let installs = await readInstalls(installsFile);
-  const sourcesFile = path11.join(dir, "sources.json");
+  const sourcesFile = path13.join(dir, "sources.json");
   const loadedSources = await readSourcesDocument(sourcesFile, (file, enc) => fs9.readFile(file, enc));
   let customSources = loadedSources.sources;
   async function quarantine(file, kind, label, damaged) {
@@ -10456,13 +10658,13 @@ async function apply(ctx) {
     } catch (err) {
       failure = redactSecrets(err.message);
     }
-    const message = label + "\u65E0\u6CD5\u89E3\u6790\uFF08" + redactSecrets(damaged) + "\uFF09" + (failure ? "\uFF0C\u5907\u4EFD\u5931\u8D25\uFF0C\u5DF2\u7981\u6B62\u5199\u5165\u3002\u8BF7\u68C0\u67E5\u6587\u4EF6\u548C\u76EE\u5F55\u6743\u9650\u540E\u91CD\u542F DSH\u3002" + failure : "\uFF0C\u672C\u6B21\u4EE5\u7A7A\u5217\u8868\u542F\u52A8\uFF0C\u539F\u6587\u4EF6\u5DF2\u5907\u4EFD\u4E3A " + path11.basename(backup));
+    const message = label + "\u65E0\u6CD5\u89E3\u6790\uFF08" + redactSecrets(damaged) + "\uFF09" + (failure ? "\uFF0C\u5907\u4EFD\u5931\u8D25\uFF0C\u5DF2\u7981\u6B62\u5199\u5165\u3002\u8BF7\u68C0\u67E5\u6587\u4EF6\u548C\u76EE\u5F55\u6743\u9650\u540E\u91CD\u542F DSH\u3002" + failure : "\uFF0C\u672C\u6B21\u4EE5\u7A7A\u5217\u8868\u542F\u52A8\uFF0C\u539F\u6587\u4EF6\u5DF2\u5907\u4EFD\u4E3A " + path13.basename(backup));
     log?.warn?.("overall-mcp: " + message);
     emit({
       kind,
       action: failure ? "backup-failed" : "damaged",
       error: message,
-      ...!failure ? { backup: path11.basename(backup) } : {}
+      ...!failure ? { backup: path13.basename(backup) } : {}
     });
     return { error: message, blocked: Boolean(failure) };
   }
@@ -10582,7 +10784,7 @@ async function apply(ctx) {
       log?.warn?.(`overall-mcp: giving up on ${entry.name} after ${used + 1} mount attempts: ${error}`);
       return;
     }
-    const delay = MOUNT_RETRY_MS[used];
+    const delay2 = MOUNT_RETRY_MS[used];
     mountAttempts.set(entry.name, used + 1);
     const timer = setTimeout(() => {
       mountRetryTimers.delete(timer);
@@ -10597,7 +10799,7 @@ async function apply(ctx) {
       })().catch((err) => {
         log?.warn?.(`overall-mcp: retry of ${entry.name} threw: ${redactSecrets(err?.message ?? err)}`);
       });
-    }, delay);
+    }, delay2);
     mountRetryTimers.add(timer);
     if (typeof timer.unref === "function") timer.unref();
   }
@@ -10940,7 +11142,7 @@ async function apply(ctx) {
     }
   }
   async function scanRegisteredSkills() {
-    const answer = await readSkills({ dshHome: path11.dirname(dataDir()) });
+    const answer = await readSkills({ dshHome: path13.dirname(dataDir()) });
     const installations = answer.skills.concat(answer.copies);
     for (const skill of installations) skill.marketCategory = registeredSkillCategory(skill);
     const needsPage = new Set(installations.filter((row) => !row.pageUrl && row.marketId?.startsWith("skillhub:")).map((row) => row.marketId));
@@ -10986,8 +11188,8 @@ async function apply(ctx) {
       skillMutations.delete(key);
     }
   }
-  const managedRoots = skillRoots({ dshHome: path11.dirname(dir) });
-  const trashRoot = path11.join(dir, TRASH_DIR);
+  const managedRoots = skillRoots({ dshHome: path13.dirname(dir) });
+  const trashRoot = path13.join(dir, TRASH_DIR);
   const storage = createStorage({ dir, roots: managedRoots, trashRoot });
   const trash = createSkillTrash({ trashRoot, roots: managedRoots });
   async function restoreRemovedSkill(id) {
@@ -11026,7 +11228,7 @@ async function apply(ctx) {
     if (registrationId !== void 0 && registrationId !== skill.registrationId) {
       return { ok: false, status: 409, error: "\u6280\u80FD\u6E05\u5355\u6216\u5B89\u88C5\u6765\u6E90\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u626B\u63CF\u540E\u518D\u79FB\u9664" };
     }
-    const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[T:.]/g, "-").replace(/Z$/, "") + "-" + randomUUID6();
+    const stamp2 = (/* @__PURE__ */ new Date()).toISOString().replace(/[T:.]/g, "-").replace(/Z$/, "") + "-" + randomUUID7();
     emit({ kind: "skill-remove", id, phase: "start", stamp: stamp2 });
     let out;
     try {
@@ -11084,7 +11286,7 @@ async function apply(ctx) {
     marketInstance = createSkillMarket({ fetchImpl, metricsAuthKey: () => withGithubAuth("https://api.github.com").authorization ?? "", isGithubAuthenticated: () => githubAuthStatus().inUse === true });
     return marketInstance;
   }
-  const skillIndexFile = path11.join(dir, SKILL_INDEX_FILE);
+  const skillIndexFile = path13.join(dir, SKILL_INDEX_FILE);
   const skillQueries = /* @__PURE__ */ new WeakMap();
   const countsCache = /* @__PURE__ */ new WeakMap();
   let indexPending = null;
@@ -11420,12 +11622,12 @@ async function apply(ctx) {
       return { ok: false, status: 400, error: item.installNote || "this source only publishes an index" };
     }
     if (item.install?.kind === "github-dir") await refreshGithubAuth();
-    const roots = skillRoots({ dshHome: path11.dirname(dataDir()) });
+    const roots = skillRoots({ dshHome: path13.dirname(dataDir()) });
     const bucket = roots.find((entry) => entry.id === root);
     if (!bucket) return { ok: false, status: 400, error: `unknown root: ${root}` };
     const folder = String(item.name || "").replace(/[^\w.@-]+/g, "-").replace(/^[-.]+/, "");
     if (!folder) return { ok: false, status: 400, error: "this item has no usable name" };
-    const targetKey = path11.resolve(bucket.dir, folder);
+    const targetKey = path13.resolve(bucket.dir, folder);
     const key = process.platform === "win32" ? targetKey.toLowerCase() : targetKey;
     const identity = JSON.stringify([bucket.id, id]);
     if (skillInstallIds.has(identity)) return { ok: false, status: 409, error: "\u8FD9\u4E2A Skill \u6B63\u5728\u5B89\u88C5" };
@@ -11439,7 +11641,7 @@ async function apply(ctx) {
         throw Object.assign(new Error("\u8FD9\u4E2A Skill \u5DF2\u5B89\u88C5\u5230\u6240\u9009\u76EE\u5F55"), { status: 409 });
       }
       const targetDir = await marketSkillTarget(bucket.dir, folder, id, fs9);
-      return withSkillMutation(bucket.id + ":" + path11.basename(targetDir), () => marketFor().install({
+      return withSkillMutation(bucket.id + ":" + path13.basename(targetDir), () => marketFor().install({
         item,
         targetDir,
         signal: AbortSignal.timeout(24e4)
@@ -11957,38 +12159,24 @@ async function apply(ctx) {
     emit({ kind: "registry", action: "forget-orphans", count: removed.length, names });
     return { removed, count: removed.length, ...await serversPayload() };
   }
-  const selfUpdateCache = {};
   let selfUpdateRunning = false;
   let selfUpdateRestart = null;
-  const selfUpdateOptions = () => ({
+  const pluginUpdater = createPluginUpdater({
     moduleUrl: import.meta.url,
-    pluginManager: ctx.get?.("pluginManager"),
-    fetchImpl: async (url, init) => {
-      if (new URL(url).origin === "https://api.github.com") await refreshGithubAuth();
-      return fetch(url, { ...init, headers: withGithubAuth(url, init?.headers ?? {}) });
+    dir,
+    writeJson,
+    manager: () => ctx.get?.("pluginManager"),
+    autoInstall: process.env.DSH_OVERALL_MCP_AUTO_INSTALL === "1" ? (version) => doSelfUpdate(version) : void 0,
+    emit: (event) => emit({ ...event, ...event.error ? { error: redactSecrets(event.error) } : {} }),
+    log: (level, message) => log?.[level]?.("overall-mcp: " + redactSecrets(message)),
+    request: async (url, init) => {
+      if (new URL(url).origin !== "https://api.github.com") return fetch(url, init);
+      await refreshGithubAuth();
+      return fetch(url, { ...init, redirect: "error", headers: withGithubAuth(url, init.headers) });
     }
   });
-  async function doCheckSelfUpdate({ force = false } = {}) {
-    const result = await checkSelfUpdate({ ...selfUpdateOptions(), cache: selfUpdateCache, force });
-    if (selfUpdateRestart) return {
-      ...result,
-      updateAvailable: false,
-      restartRequired: true,
-      reason: "restart-required",
-      hint: `\u5DF2\u5B89\u88C5 v${selfUpdateRestart}\uFF0C\u91CD\u542F DSH \u540E\u751F\u6548`
-    };
-    if (force) emit({
-      kind: "update-check",
-      target: "plugin",
-      version: result.version,
-      latest: result.latest,
-      outcome: result.reason,
-      ...result.reason === "lookup-failed" ? { error: redactSecrets(result.hint) } : {}
-    });
-    return result;
-  }
   function rememberSkillPlan(skill, snapshot, item, rollbackId) {
-    const token = randomUUID6();
+    const token = randomUUID7();
     skillPlans.set(skill.id, {
       token,
       skill,
@@ -12045,7 +12233,7 @@ async function apply(ctx) {
         result = await restoreSkill({ skill, expected, rollbackId });
       } else {
         if (item.install.kind === "github-dir") await refreshGithubAuth();
-        const staged = path11.join(path11.dirname(skill.dir), ".overall-mcp-stage-" + randomUUID6());
+        const staged = path13.join(path13.dirname(skill.dir), ".overall-mcp-stage-" + randomUUID7());
         await marketFor().install({ item, targetDir: staged, signal: AbortSignal.timeout(24e4) });
         try {
           emit({ ...event, phase: "downloaded" });
@@ -12074,7 +12262,7 @@ async function apply(ctx) {
     const started = Date.now();
     let scan;
     try {
-      scan = await readSkills({ dshHome: path11.dirname(dataDir()), includeMarketInstallations: true, inventoryOnly: true, signal });
+      scan = await readSkills({ dshHome: path13.dirname(dataDir()), includeMarketInstallations: true, inventoryOnly: true, signal });
       signal.throwIfAborted();
     } catch (error) {
       if (signal.aborted) throw Object.assign(new Error("\u626B\u63CF\u5DF2\u5B89\u88C5\u7684 Skill \u8D85\u65F6"), { status: 504, cause: error });
@@ -12117,7 +12305,7 @@ async function apply(ctx) {
     const operation = { kind: "update", target: "dsh-overall-mcp" };
     try {
       emit({ ...operation, action: "start", ...expectedVersion ? { to: expectedVersion } : {} });
-      const result = await updateSelf({ ...selfUpdateOptions(), expectedVersion });
+      const result = await pluginUpdater.install(expectedVersion);
       for (const field of ["hint", "stdout", "stderr"]) {
         if (result[field]) result[field] = redactSecrets(result[field]);
       }
@@ -12190,7 +12378,7 @@ async function apply(ctx) {
   }
   let catalogCache = createCatalogCache();
   const CATALOG_QUERY_MAX = 200;
-  const githubIndexFile = path11.join(dir, INDEX_FILE);
+  const githubIndexFile = path13.join(dir, INDEX_FILE);
   let githubIndexDoc = null;
   let githubIndexLoaded = false;
   let githubIndexDamaged = null;
@@ -12389,7 +12577,7 @@ async function apply(ctx) {
     }
     return censusState();
   }
-  const evidenceFile = path11.join(dir, EVIDENCE_FILE);
+  const evidenceFile = path13.join(dir, EVIDENCE_FILE);
   let evidenceDoc = null;
   let evidenceLoaded = false;
   let evidenceDamaged = null;
@@ -12706,26 +12894,26 @@ async function apply(ctx) {
     };
     const relative = ["index.js", "client/client.js"];
     try {
-      for (const name2 of await fs9.readdir(path11.join(PLUGIN_DIR, "lib"))) {
+      for (const name2 of await fs9.readdir(path13.join(PLUGIN_DIR, "lib"))) {
         if (name2.endsWith(".js")) relative.push(`lib/${name2}`);
       }
     } catch {
     }
     const sourceFiles = [];
     for (const rel of relative) {
-      const facts = await statOf(path11.join(PLUGIN_DIR, rel));
+      const facts = await statOf(path13.join(PLUGIN_DIR, rel));
       if (facts) sourceFiles.push({ name: rel, at: facts.at, bytes: facts.bytes });
     }
     const newestSource = sourceFiles.map((f) => f.at).sort().at(-1) ?? null;
     let version = null;
     try {
-      version = JSON.parse(await fs9.readFile(path11.join(PLUGIN_DIR, "package.json"), "utf8"))?.version ?? null;
+      version = JSON.parse(await fs9.readFile(path13.join(PLUGIN_DIR, "package.json"), "utf8"))?.version ?? null;
     } catch {
     }
     const dataFiles = [];
     for (const file of [registryFile, reportFile, sourcesFile, installsFile, githubIndexFile, skillIndexFile, evidenceFile, eventsFile]) {
       const facts = await statOf(file);
-      dataFiles.push({ name: path11.basename(file), ...facts ?? { bytes: null, at: null } });
+      dataFiles.push({ name: path13.basename(file), ...facts ?? { bytes: null, at: null } });
     }
     const census = await githubIndexPayload();
     const uptimeMs = Math.round(process.uptime() * 1e3);
@@ -12735,6 +12923,7 @@ async function apply(ctx) {
         version,
         dir: PLUGIN_DIR,
         loadedAt: LOADED_AT.toISOString(),
+        update: pluginUpdater.snapshot(),
         // The question the panel could not ask: is the code on disk newer than
         // the code this process is running?
         source: {
@@ -13801,16 +13990,22 @@ async function apply(ctx) {
       })],
       ["/api/overall-mcp/updates", ["GET", "POST"], guard(async () => {
         const result = await doCheckUpdates();
-        return json({ ...result, self: await doCheckSelfUpdate() });
+        return json({ ...result, self: await pluginUpdater.check() });
       })],
       ["/api/overall-mcp/mcp/updates", ["POST"], guard(async () => {
         const result = await doCheckUpdates();
         emit({ kind: "update-check", target: "mcp", checked: result.checked, failed: result.failed, updatable: result.updatable });
         return json(result);
       })],
-      ["/api/overall-mcp/self", ["GET"], guard(async (req) => json(await doCheckSelfUpdate({
-        force: new URL(req.url).searchParams.get("refresh") === "1"
-      })))],
+      ["/api/overall-mcp/self", ["GET"], guard(async (req) => {
+        const query = new URL(req.url).searchParams;
+        if (query.get("state") === "1") return json(pluginUpdater.snapshot());
+        return json(await pluginUpdater.check(query.get("refresh") === "1"));
+      })],
+      ["/api/overall-mcp/self-update/cancel", ["POST"], guard(async () => {
+        pluginUpdater.cancel();
+        return json({ ok: true });
+      })],
       ["/api/overall-mcp/self-update", ["POST"], guard(async (req) => {
         const raw = await req.text();
         let body;
@@ -13821,7 +14016,7 @@ async function apply(ctx) {
         }
         if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid plugin update request" }, 400);
         const { version } = body;
-        if (version !== void 0 && (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version))) {
+        if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
           return json({ error: "invalid version" }, 400);
         }
         return json(await doSelfUpdate(version));
@@ -13876,6 +14071,10 @@ async function apply(ctx) {
       });
     }
   });
+  void pluginUpdater.start().catch((error) => {
+    log?.warn?.("overall-mcp: \u63D2\u4EF6\u66F4\u65B0\u670D\u52A1\u542F\u52A8\u5931\u8D25 " + error.message);
+    emit({ kind: "update-check", target: "plugin", outcome: "startup-failed", error: redactSecrets(error.message) });
+  });
   const startupRuns = connectEnabled();
   let startupTimer = null;
   const startupBudget = new Promise((resolve) => {
@@ -13897,6 +14096,7 @@ async function apply(ctx) {
   ctx.effect(() => async () => {
     if (disposed) return;
     disposed = true;
+    pluginUpdater.stop();
     stopCensus("dispose");
     stopEvidence("dispose");
     stopSkillWalk("dispose");

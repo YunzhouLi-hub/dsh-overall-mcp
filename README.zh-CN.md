@@ -7,7 +7,7 @@
 <p align="center">中文 | <a href="README.md">English</a></p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.5.1-4d6bfe" alt="version 1.5.1"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.6.0-4d6bfe" alt="version 1.6.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -91,7 +91,11 @@ dsh plugin --profile desktop add "github:YunzhouLi-hub/dsh-overall-mcp#main"
 
 运行命令前请完全退出 DSH。如果你使用其他配置，将 `desktop` 换成对应配置名。通过 npm、官方 GitHub 提交或官方发布安装包安装的插件，在宿主支持时可使用页头的「更新到」按钮。应用内升级官方安装包由 DSH 插件管理器安装并核对目标版本。更新说明可单独打开。
 
-MCP 和 Skill 页面分别提供「检查 MCP 更新」与「检查 Skill 更新」。Skill 检查逐份核对已安装的市场技能。GitHub 技能安装时会记录实际下载的提交，缺少可核对凭据的旧安装会说明跳过原因。右上角「插件操作」里的「检查插件更新」只检查插件本身，GitHub 安装和官方安装包都会查询正式 Release。
+MCP 和 Skill 页面分别提供「检查 MCP 更新」与「检查 Skill 更新」。Skill 检查逐份核对已安装的市场技能。GitHub 技能安装时会记录实际下载的提交，缺少可核对凭据的旧安装会说明跳过原因。右上角「插件操作」里的「检查插件更新」只检查插件本身，手动检查会跳过缓存。
+
+DSH 在后台每 30 分钟检查一次正式版。检查失败后 5 分钟再试，保留已验证的新版提醒。插件核对 Ed25519 签名、包大小和 SHA-256 后交给 DSH 安装。GitHub Release、npm 和国内镜像按发布配置提供清单。可用 `DSH_OVERALL_MCP_UPDATE_CDN` 指定托管同一清单与安装包的 HTTPS 目录。下载失败会切换线路。安装后的本地归档可能由 DSH 配置引用，请保留。
+
+默认由用户确认安装。若需自动安装，可在启动 DSH 前设置 `DSH_OVERALL_MCP_AUTO_INSTALL=1`。自动安装仅接受本次后台检查验证通过的新版。宿主可能立即重新加载插件或提示重启。
 
 **Skill 在会话启动时由宿主加载。** 新增或移除后需重启 DSH，并在新会话中使用；已注册列表不表示当前会话已经加载，也没有 Skill 启用开关。
 

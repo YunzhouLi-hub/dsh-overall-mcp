@@ -7,7 +7,7 @@
 <p align="center"><a href="README.zh-CN.md">中文</a> | English</p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.5.1-4d6bfe" alt="version 1.5.1"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.6.0-4d6bfe" alt="version 1.6.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -91,7 +91,11 @@ Install or upgrade the complete GitHub package with DSH (use the desired commit 
 
 Quit DSH before running the command. Use your profile name in place of `desktop` if needed. The panel supports in-app updates for npm, official GitHub commits, and official release archives when the host supports them. DSH's plugin manager installs the official release archive and checks the target version. Release notes remain separately accessible.
 
-Use the MCP and Skill pages to check their respective installed items. Skill checks inspect each market installation and explain missing receipts. GitHub Skill installs record the exact downloaded commit. The plugin actions menu checks published GitHub Releases for GitHub installations and official release archives.
+Use the MCP and Skill pages to check their respective installed items. Skill checks inspect each market installation and explain missing receipts. GitHub Skill installs record the exact downloaded commit. Manual plugin checks skip the cache.
+
+DSH checks stable releases every 30 minutes and retries after five minutes on failure. The updater retains verified notifications and checks the Ed25519 signature, size and SHA-256 digest before installation. GitHub Releases, npm and its mirror can carry the signed manifest. Set `DSH_OVERALL_MCP_UPDATE_CDN` to an HTTPS directory serving the same manifest and archive to add a CDN. Keep the local archive referenced by your DSH profile.
+
+Installation requires confirmation by default. Set `DSH_OVERALL_MCP_AUTO_INSTALL=1` before starting DSH to install newly verified releases during scheduled checks. DSH may reload the plugin immediately or request a restart.
 
 **The host loads Skills when a session starts.** After adding or removing a Skill, restart DSH and use a new session. Discovery does not mean a running session has loaded it; Skills have no enable switch.
 

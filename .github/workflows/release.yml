@@ -1,0 +1,97 @@
+name: Publish verified plugin
+on:
+  workflow_dispatch:
+    inputs:
+      npm:
+        description: 发布到 npm 及签名清单包
+        type: boolean
+        default: false
+      r2:
+        description: 同步到 R2
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: stable-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['22.x', '24.x']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: |
+          git merge-base --is-ancestor HEAD origin/main
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          node tools/verify-published.mjs
+  publish:
+    needs: verify
+    environment: production
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          registry-url: https://registry.npmjs.org
+      - name: Build and sign once
+        env:
+          OVERALL_SIGNING_KEY: ${{ secrets.OVERALL_SIGNING_KEY }}
+        run: |
+          mkdir dist
+          npm pack --ignore-scripts --pack-destination dist
+          node tools/sign-release.mjs dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          node -e "console.log(require('./dist/latest.json').notes.map(note=>'- '+note).join('\n'))" > dist/notes.md
+      - name: Check release order and upload draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
+          node --input-type=module -e "import {compareVersions} from './lib/updates.js';if(compareVersions(process.env.GITHUB_REF_NAME.slice(1),process.argv[1].slice(1))<=0)throw Error('版本未递增')" "$previous"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes-file dist/notes.md dist/*.tgz dist/SHA256SUMS.txt dist/latest.json
+      - name: Publish and verify npm archive
+        if: inputs.npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm publish dist/*.tgz --access public --ignore-scripts
+          curl -fsSL --retry 5 --retry-all-errors "https://registry.npmjs.org/dsh-overall-mcp/-/$(basename dist/*.tgz)" -o dist/npm.tar
+          cmp dist/*.tgz dist/npm.tar
+          (cd dist/metadata && npm publish --access public --ignore-scripts)
+      - name: Publish and verify R2
+        if: inputs.r2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+        run: |
+          test -n "$R2_ENDPOINT" && test -n "$R2_BUCKET"
+          for file in dist/*.tgz dist/SHA256SUMS.txt dist/latest.json; do
+            key="s3://$R2_BUCKET/$(basename "$file")"
+            aws s3 cp "$file" "$key" --endpoint-url "$R2_ENDPOINT" --cache-control max-age=60
+            aws s3 cp "$key" dist/readback --endpoint-url "$R2_ENDPOINT"
+            cmp "$file" dist/readback
+          done
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

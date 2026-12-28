@@ -80,11 +80,11 @@ try {
   assert.equal(check.latest, expectedVersion);
   assert.equal(check.manual, false);
   assert.equal(check.updateAvailable, true);
-  const stale = await host.get('self-update', { version: previous });
+  const stale = await host.get('self-update', { version: previous.split('-')[0] === expectedVersion ? '0.0.0' : previous.split('-')[0] });
   assert.equal(stale.reason, 'version-changed');
   assert.equal(JSON.parse(await readFile(installedManifest, 'utf8')).version, previous);
   browser('open', host.url);
-  const snapshot = () => browser('snapshot', '-i');
+  const snapshot = () => browser('snapshot');
   const first = await waitFor(snapshot, s => /button "(?:全局 MCP & Skill|继续)"/.test(s), 'DSH 页面未加载');
   const proceed = first.match(/button "继续" \[ref=(e\d+)\]/);
   if (proceed) browser('click', '@' + proceed[1]);
@@ -112,7 +112,7 @@ try {
     }
     return page;
   }, s => /重启 DSH 后生效|已将 dsh-overall-mcp 更新到/.test(s)
-    || (s.includes(`全局 MCP & Skillv${expectedVersion}`) && s.includes('宿主已连接')), '未加载新版本或显示重启提示', 240_000);
+    || (s.includes(`StaticText "v${expectedVersion}"`) && s.includes('宿主已连接')), '未加载新版本或显示重启提示', 240_000);
   console.log(updated.split('\n').filter(row => /重启 DSH|更新到|宿主已连接/.test(row)).slice(0, 6).join('\n'));
   assert.equal(new URL(browser('get', 'url').trim()).origin, new URL(host.url).origin);
   browser('screenshot', path.join(home, 'update-after.png'));
