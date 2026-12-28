@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { browseCatalog, githubItemOf } from '../lib/catalog.js';
+import { browseCatalog, githubItemOf, searchGithubRepos } from '../lib/catalog.js';
 import { createSkillMarket, featuredGithubSkill } from '../lib/skill-market.js';
 import {
   createSkillQuery, walkSkillIndex, skillIndexDocumentOf, readSkillIndexDocument, mergeSkillRows,
@@ -15,7 +15,7 @@ import {
 async function repositoryService(t, stars) {
   const queries = [];
   const rows = stars.map((stargazers_count, i) => ({
-    full_name: 'publisher/repo-' + i, stargazers_count,
+    visibility: 'public', full_name: 'publisher/repo-' + i, stargazers_count,
     created_at: new Date(Date.UTC(2024, 5, 12, 0, 0, i)).toISOString(),
   }));
   const server = createServer((req, res) => {
@@ -67,6 +67,8 @@ test('同星仓库经时间分段、磁盘续传后覆盖全部时间边界及�
     if (doc.cursors.github.ranges) resumed = true;
   }
   assert.ok(resumed && doc.complete);
+  assert.ok(queries.every(q => q.includes('is:public')));
+  assert.ok(doc.rows.every(row => row.visibility === 'public'));
   assert.ok(queries.some(q => q.includes('stars:8 created:')));
   assert.ok(queries.some(q => q.includes('stars:0 created:')));
   assert.deepEqual(doc.rows.map(r => r.id).sort(), rows.map(r => 'github:' + r.full_name).sort());
@@ -133,4 +135,16 @@ test('精确名称搜索优先展示已核验目录，显式热门排序与来�
   assert.equal(first.items[0].id, 'github:vercel-labs/skills:skills/find-skills');
   assert.equal(query([], { ...options, sort: 'popular' }).items[0].id, 'skillhub:mirror-26');
   assert.equal(query([], { ...options, source: 'skillhub' }).matched, 27);
+});
+
+test('共享索引遇到未公开的 GitHub 响应时拒绝整页并说明原因', async t => {
+  const { rows, queries, options } = await repositoryService(t, [50, 40]);
+  for (const visibility of ['private', 'internal', undefined]) {
+    rows[1].visibility = visibility;
+    const walk = await walkSkillIndex(options);
+    assert.equal(walk.rows.length, 0);
+    assert.match(walk.partial, /非公开仓库/);
+    await assert.rejects(searchGithubRepos({ query: 'topic:mcp-server stars:>=0', fetchImpl: options.fetch }), /非公开仓库/);
+  }
+  assert.ok(queries.every(q => q.includes('is:public')));
 });

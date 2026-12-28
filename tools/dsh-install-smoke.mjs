@@ -145,7 +145,7 @@ async function fixture(name) {
   await writeFile(calls, JSON.stringify({ id: 'smoke', skill: 'smoke-fixture', space: 'skill', status: 'ok', startedAt: new Date().toISOString() }) + '\n');
   await writeFile(index, JSON.stringify({
     version: 1, at: new Date().toISOString(), complete: true,
-    rows: [{ id: 'github:fixture/smoke', source: 'github', name: 'fixture', title: 'fixture' }],
+    rows: [{ id: 'github:fixture/smoke', source: 'github', visibility: 'public', name: 'fixture', title: 'fixture' }],
   }));
   const readFixture = () => Promise.all([skill, calls, index].map(file => readFile(file)));
   const snapshot = await readFixture();
@@ -242,7 +242,7 @@ async function verifyMarketChanges(home) {
   await activateSkill({ skill, expected, staged });
   const census = size => writeFile(path.join(data, 'github-index.json'), JSON.stringify({
     at: new Date().toISOString(), complete: true, paused: true,
-    rows: Array.from({ length: size }, (_, n) => ({ source: 'github-mcp', id: 'github:test/mcp-' + n, title: 'Project ' + n })),
+    rows: Array.from({ length: size }, (_, n) => ({ source: 'github-mcp', visibility: 'public', id: 'github:test/mcp-' + n, title: 'Project ' + n })),
   }));
   const list = (get, source = 'github-mcp') => json(get, 'catalog', { method: 'POST', body: { source, limit: 10000, preferCache: true } });
   const page = get => json(get, 'skills/market?preferCache=1', { timeout: 25000 });
@@ -250,7 +250,28 @@ async function verifyMarketChanges(home) {
   const account = login => storeGhCache(data, { token: randomUUID(), status: { login, scopes: [] } });
   const offline = verify => withWeb(home, verify, true);
   await account('review-one');
+  const seedMixedIndex = async (file, source) => {
+    const location = path.join(data, file);
+    const doc = JSON.parse(await readFile(location, 'utf8'));
+    doc.rows.push({ source, id: 'github:review-one/indexprobe', name: 'indexprobe', title: 'indexprobe' },
+      { source, id: 'github:review-one/indexprobe-private', name: 'indexprobe-private', title: 'indexprobe-private', visibility: 'private' });
+    await writeFile(location, JSON.stringify(doc));
+  };
+  const verifyPublicRows = async get => {
+    const matching = await json(get, 'skills/market?source=github&query=indexprobe');
+    assert.equal(matching.paging.mode, 'index');
+    assert.equal(matching.items.length, 0);
+    const publicSkills = await json(get, 'skills/market?source=github&query=fixture');
+    assert.ok(publicSkills.items.some(row => row.id === 'github:fixture/smoke'));
+    for (const source of ['github-mcp', 'census']) {
+      const result = await list(get, source);
+      assert.ok(result.items.some(row => row.id === 'github:test/mcp-0'));
+      assert.ok(!result.items.some(row => row.id.includes('indexprobe')));
+    }
+  };
   await census(15);
+  await seedMixedIndex('skills-index.json', 'github');
+  await seedMixedIndex('github-index.json', 'github-mcp');
   await offline(async get => {
     const plan = async () => {
       const report = await json(get, 'skills/updates', { method: 'POST' });
@@ -265,6 +286,7 @@ async function verifyMarketChanges(home) {
     const restored = await json(get, 'skills/change', { method: 'POST', body: { id, token, action: 'rollback', confirm: true } });
     assert.ok(restored.ok);
     assert.equal((await skillSnapshot(current)).digest, expected);
+    await verifyPublicRows(get);
     assert.equal((await list(get)).items.length, 15);
     assert.equal((await list(get)).cached, true);
   });
@@ -287,6 +309,7 @@ async function verifyMarketChanges(home) {
     assert.equal((await list(get, 'census')).items.length, 35);
   });
   console.log('PASS 重启前后索引替换均同步到普通市场与普查视图');
+  await seedMixedIndex('github-index.json', 'github-mcp');
   await account('review-two');
   await offline(async get => {
     assert.equal((await json(get, 'auth')).login, 'review-two');
@@ -294,8 +317,9 @@ async function verifyMarketChanges(home) {
     assert.equal((await page(get)).cached, true);
     assert.equal((await list(get)).cached, false);
     assert.equal((await list(get)).cached, true);
+    await verifyPublicRows(get);
   });
-  console.log('PASS 切换已登录账号后重新建立市场缓存');
+  console.log('PASS 切换已登录账号后重建缓存，只展示共享索引中的公开仓库');
 }
 
 if (nextVersion === sourceVersion) await verifyMarketChanges(fresh.home);

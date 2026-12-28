@@ -83,7 +83,7 @@ function skillhubRow(i) {
 
 function githubRow(i) {
 	return {
-		full_name: `owner-${i % 5}/skills-${i}`,
+		visibility: 'public', full_name: `owner-${i % 5}/skills-${i}`,
 		name: `skills-${i}`,
 		description: `skills repo ${i}`,
 		html_url: `https://github.com/owner-${i % 5}/skills-${i}`,

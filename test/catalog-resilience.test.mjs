@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { readSkillIndexDocument } from '../lib/skill-index.js';
 import { createSkillMarket } from '../lib/skill-market.js';
 import { createMarketCache, CATALOG_TTL, githubAccountScope } from '../lib/market-cache.js';
 import { createCatalogCache } from '../lib/catalog-cache.js';
@@ -12,7 +13,7 @@ import { browseCatalog, fetchJson } from '../lib/catalog.js';
 import { crawlGithubRepos, indexDocumentOf, mergeIndexRows, needsGithubCrawl, readIndexDocument, resumeGithubWalk } from '../lib/github-index.js';
 
 async function registry(t, count) {
-  const rows = Array.from({ length: count }, (_, i) => ({ full_name: 'library/mcp-' + i, stargazers_count: 2000 - i }));
+  const rows = Array.from({ length: count }, (_, i) => ({ visibility: 'public', full_name: 'library/mcp-' + i, stargazers_count: 2000 - i }));
   const pages = [];
   const service = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
@@ -254,4 +255,140 @@ test('同一账号权限顺序不影响缓存，切换账号后拒绝在途的 S
   assert.equal(replies.length, 3);
   account = identity('Reader', ['repo', 'read:user']);
   assert.deepEqual(market.samples(), []);
+});
+
+async function delayedCatalog(t, failRefresh = false) {
+  let release;
+  let calls = 0;
+  const service = createServer((req, res) => {
+    const reply = name => {
+      res.setHeader('etag', '"' + name + '"');
+      res.end(JSON.stringify([{ name }]));
+    };
+    if (++calls === 1) release = () => reply('first');
+    else if (failRefresh && calls === 2) res.writeHead(404).end();
+    else reply('second');
+  });
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const url = 'http://127.0.0.1:' + service.address().port + '/catalog';
+  const source = 'custom:race';
+  const cache = createCatalogCache();
+  const read = options => browseCatalog({ source, cache, customSources: [{ id: source, url }], ...options });
+  return { cache, source, url, read, arrived: once(service, 'request'), release: () => release(), calls: () => calls };
+}
+
+test('搜索与刷新使用不同目录键时，共用 URL 的响应和 ETag 保持一致', async t => {
+  const { cache, url, read, arrived, release } = await delayedCatalog(t);
+  const older = read({ query: 'first' });
+  await arrived;
+  assert.equal((await read({ force: true })).items[0].title, 'second');
+  release();
+  await older;
+  assert.equal(cache.etagFor(url), '"second"');
+  assert.equal(cache.rememberedBody(url)[0].name, 'second');
+  assert.equal((await read()).items[0].title, 'second');
+});
+
+test('普通读取复用正在执行的手动刷新', async t => {
+  const { read, arrived, release, calls } = await delayedCatalog(t);
+  const manual = read({ force: true });
+  await arrived;
+  const ordinary = read();
+  release();
+  for (const result of await Promise.all([manual, ordinary])) assert.equal(result.items[0].title, 'first');
+  assert.equal(calls(), 1);
+});
+
+test('刷新失败后，迟到的旧请求保留失效状态、原时间和错误原因，恢复后清除错误', async t => {
+  const { source, cache, read, arrived, release } = await delayedCatalog(t, true);
+  const key = source + '||100';
+  cache.storeSourceResult(key, { at: 1, items: [{ id: 'known', title: 'known', source }] });
+  const older = read();
+  await arrived;
+  const refresh = await read({ force: true });
+  release();
+  for (const result of [refresh, await older, await read({ preferCache: true })]) {
+    assert.equal(result.items[0].title, 'known');
+    assert.equal(result.sources[source].stale, true);
+    assert.equal(result.sources[source].at, new Date(1).toISOString());
+    assert.match(result.errors[0].message, /HTTP 404/);
+  }
+  assert.equal(cache.sourceResult(key), undefined);
+  const recovered = await read();
+  assert.equal(recovered.items[0].title, 'second');
+  assert.equal(recovered.sources[source].stale, false);
+  assert.equal(cache.sourceResult(key).error, undefined);
+});
+
+test('旧索引移除无法确认公开的 GitHub 条目并重置断点，保留其他来源与原始文件', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'public-index-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const kind of ['mcp','skill']) {
+    const file = path.join(dir, kind + '.json');
+    const source = kind === 'skill' ? 'github' : 'github-mcp';
+    const rows = [undefined, 'private', 'internal', 'public'].map((visibility, i) =>
+      ({ id: 'github:fixture/' + i, source, visibility }));
+    if (kind === 'skill') rows.push({ id: 'skillhub:keep', source: 'skillhub' });
+    const text = JSON.stringify({ rows, complete: false, resume: { cursor: {} }, cursors: { github: { done: true, page: 9 } } });
+    await writeFile(file, text);
+    const { doc, damaged, excluded } = await (kind === 'skill' ? readSkillIndexDocument : readIndexDocument)(file, readFile);
+    assert.equal(damaged, null);
+    assert.equal(excluded, 3);
+    assert.deepEqual(doc.rows.map(row => row.id).sort(), rows.slice(3).map(row => row.id).sort());
+    assert.match(doc.partial, /已排除 3/);
+    assert.equal(doc.complete, false);
+    assert.equal(doc.resume, undefined);
+    if (kind === 'skill') assert.equal(doc.cursors.github.page, 0);
+    assert.equal(await readFile(file, 'utf8'), text);
+  }
+});
+
+test('旧版目录快照迁移后保留独立来源，首次预览直接合并本地公开普查记录', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'public-migration-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const events = [];
+  const at = Date.now();
+  const registry = { id: 'official:keep', source: 'official-registry', title: 'keep' };
+  const hidden = { id: 'github:old/hidden', source: 'github-mcp', title: 'hidden' };
+  const visible = { id: 'github:new/visible', source: 'github-mcp', title: 'visible', visibility: 'public' };
+  const entries = [registry, hidden].map(item => [item.source, { items: [item], at }]);
+  await writeFile(path.join(dir, 'market-mcp.json'), JSON.stringify({ version: 1, kind: 'mcp', entries, at, total: 2 }));
+  await writeFile(path.join(dir, 'market-skill.json'), JSON.stringify({ version: 1, kind: 'skill', entries: [], at,
+    page: { items: [hidden], recommendationCandidates: [hidden], sources: [], paging: {} }, stamp: 'old' }));
+  const read = kind => createMarketCache(dir, kind, event => events.push(event)).read();
+  assert.equal(await read('skill'), null);
+  const saved = await read('mcp');
+  assert.equal(saved.total, undefined);
+  assert.deepEqual(saved.entries, entries.slice(0, 1));
+  assert.deepEqual(events.map(event => event.action), ['invalidate', 'invalidate']);
+  const cache = createCatalogCache();
+  for (const [source, row] of saved.entries) cache.storeSourceResult(source + '||100', row);
+  const result = await browseCatalog({ cache, preferCache: true, githubIndex: { rows: [visible] } });
+  assert.deepEqual(result.items.map(item => item.id).sort(), [visible.id, registry.id]);
+  assert.equal(result.revalidate, true);
+});
+
+test('刷新失败后重启仍保留最近一次错误，不将未到期的旧条目标为最新', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'persist-failure-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { source, cache, read, arrived, release } = await delayedCatalog(t, true);
+  const key = source + '||100';
+  const first = read();
+  await arrived;
+  release();
+  await first;
+  const at = cache.sourceResult(key).at;
+  const failed = await read({ force: true });
+  assert.equal(failed.sources[source].stale, true);
+  const disk = createMarketCache(dir, 'mcp', () => {});
+  await disk.write(disk.generation, { entries: [[source, cache.sourceResult(key, { fresh: false })]] });
+  const restored = createCatalogCache();
+  restored.storeSourceResult(key, (await disk.read()).entries[0][1]);
+  const result = await browseCatalog({ source, cache: restored, preferCache: true });
+  assert.equal(result.sources[source].at, new Date(at).toISOString());
+  assert.equal(result.sources[source].stale, true);
+  assert.match(result.errors[0].message, /404/);
+  assert.ok(result.revalidate);
 });
