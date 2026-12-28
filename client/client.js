@@ -4126,7 +4126,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
         function UpdateCheckStatus({ scope, state, onChange, onRetry, onCancel, onLater }) {
             const [category,setCategory] = useState("全部");
             if (!state) return null;
-            if (state.restartRequired) return null;
+            if (state.restartRequired) return createElement("div",{key:"message",role:"status",style:styles.message},state.result?.hint || "插件已安装，重启 DSH 后生效");
             if (state.installing) {
                 const p = state.progress;
                 const phase = !p ? "准备更新…" : p.stage === "install" ? "正在安装插件更新…" : p.stage === "verify" ? "正在校验安装包…" : "正在下载更新";
@@ -4147,6 +4147,8 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                 return createElement("div", { role: report.reason === "lookup-failed" ? "alert" : "status",
                     style:{...styles.message,display:"flex",alignItems:"center",flexWrap:"wrap",gap:12,overflowWrap:"anywhere"} }, [
                     createElement("span",{key:"version"},message+(report.updateAvailable && report.size ? " · "+(report.size/1048576).toFixed(2)+" MB · "+report.source : "")),
+                    state.installError && createElement("div",{key:"install-error",role:"alert",style:styles.error},state.installError),
+                    report.blocked && createElement("button",{key:"retry",type:"button",style:styles.textBtn,onClick:onRetry},"重新检查"),
                     report.updateAvailable && (report.manual || report.stale) && report.hint
                         ? createElement("div", { key: "manual-reason" }, report.hint) : null,
                     report.updateAvailable && report.notes?.length ? createElement("details",{key:"notes",style:{maxHeight:155,overflow:"auto",overflowWrap:"anywhere"}},
@@ -5709,7 +5711,7 @@ function Section({ close }) {
             const [reminder, setReminder] = useState(null);
             const pollRevision = useRef(0);
             const pluginState = updateChecks.plugin;
-            const snoozed = reminder && reminder.version === pluginState?.result?.latest && reminder.until > Date.now();
+            const snoozed = !pluginState?.installing && !pluginState?.restartRequired && !pluginState?.installError && !pluginState?.result?.blocked && reminder && reminder.version === pluginState?.result?.latest && reminder.until > Date.now();
             const selfUpdate = snoozed ? null : pluginState?.result;
             const releasePage = publicPageUrl(selfUpdate?.releaseUrl);
             const checkingUpdates = useRef(new Set());
@@ -5843,6 +5845,7 @@ function Section({ close }) {
                     try {
                         const state = await api("/self?state=1", {timeoutMs:5000});
                         if (stopped || revision !== pollRevision.current) return;
+                        if (typeof state.checking !== "boolean" || (state.result && typeof state.result.reason !== "string")) throw new Error("插件更新状态格式无效");
                         setPluginPollError("");
                         if (state.progress || pluginState?.installing) wait = 400;
                         else if (state.checking || !state.result) wait = 1500;
@@ -5854,11 +5857,17 @@ function Section({ close }) {
                         if (!result) return;
                         setUpdateChecks(prev=>{
                             if (prev.plugin?.restartRequired || prev.plugin?.pending) return prev;
-                            if (!state.progress && !result.updateAvailable && !state.restartRequired && result.reason !== "lookup-failed" && !prev.plugin?.result?.updateAvailable) return prev;
-                            return {...prev,plugin:{result,installing:Boolean(state.progress),progress:state.progress,restartRequired:state.restartRequired}};
+                            if (!state.progress && !result.updateAvailable && !state.restartRequired && result.reason !== "lookup-failed") {
+                                if (prev.plugin?.installing || prev.plugin?.error || prev.plugin?.result?.reason === "lookup-failed" || prev.plugin?.result?.updateAvailable) {
+                                    return {...prev,plugin:null};
+                                }
+                                return prev;
+                            }
+                            return {...prev,plugin:{result,installing:Boolean(state.progress),progress:state.progress,
+                                installError:state.installError,restartRequired:state.restartRequired}};
                         });
                     } catch (error) {
-                        if (!stopped) { console.warn("[overall-mcp] 读取插件更新状态失败",error); setPluginPollError(error.message); }
+                        if (!stopped && revision === pollRevision.current) { console.warn("[overall-mcp] 读取插件更新状态失败",error); setPluginPollError(error.message); }
                     } finally {
                         if (!stopped) timer = setTimeout(poll,wait);
                     }
@@ -7162,10 +7171,11 @@ function Section({ close }) {
                             || (scope === "skill" && (!result.skipped || !Array.isArray(result.rootErrors)))) throw new Error("更新检查响应格式无效");
                         if (scope === "mcp") await refresh();
                     }
-                    settle({ result });
+                    settle({ result, restartRequired:scope === "plugin" && result.restartRequired === true });
                 } catch (err) {
                     settle({ error:String(err.message || err), ...(scope === "plugin" ? {result:pluginState?.result} : {}) });
                 } finally {
+                    if (scope === "plugin") ++pollRevision.current;
                     checkingUpdates.current.delete(scope);
                     if (scope === "mcp") { actionRef.current = false; setBusy(false); }
                 }
@@ -7183,8 +7193,8 @@ function Section({ close }) {
                         body: JSON.stringify({ version: selfUpdate?.latest }) });
                     if (body.ok) {
                         setUpdateChecks(previous => ({ ...previous, plugin: body.restartRequired === true
-                            ? { restartRequired: true } : null }));
-                        setMessage(`已将 dsh-overall-mcp 更新到 v${body.to}${body.restartRequired ? "（重启 DSH 后生效）" : ""}`);
+                            ? { restartRequired: true, result: { hint: `已将 dsh-overall-mcp 更新到 v${body.to}（重启 DSH 后生效）` } } : null }));
+                        if (!body.restartRequired) setMessage(`已将 dsh-overall-mcp 更新到 v${body.to}`);
                     } else {
                         setError([body.hint, body.command].filter(Boolean).join("：") || "插件更新失败");
                     }
@@ -7193,6 +7203,7 @@ function Section({ close }) {
                 } finally {
                     actionRef.current = false;
                     setBusy(false);
+                    ++pollRevision.current;
                     checkingUpdates.current.delete("plugin");
                     setUpdateChecks(previous => previous.plugin?.installing
                         ? { ...previous, plugin: { ...previous.plugin, installing: false } } : previous);
@@ -7927,7 +7938,7 @@ function Section({ close }) {
                                 ...[[9,9],[27,9],[8,23],[28,23],[18,28],[18,18]].map(([cx,cy])=>createElement("circle",{key:cx+"-"+cy,cx,cy,r:cy===18?3.7:2.2,fill:"#fff"}))),
                             createElement("strong", { key: "name", style: styles.pageTitle }, "全局 MCP & Skill"),
                             createElement("span", { key: "version", style: styles.versionChip, title: "插件版本" }, `v${CLIENT_VERSION}`),
-                            selfUpdate?.updateAvailable
+                            selfUpdate?.updateAvailable && !selfUpdate.blocked
                                 ? selfUpdate.manual
                                     ? (releasePage ? createElement("a", { key: "hd-self-manual", href: releasePage, target: "_blank",
                                         rel: "noopener noreferrer", style: { ...styles.button, ...styles.primary, textDecoration: "none" },
@@ -7967,6 +7978,7 @@ function Section({ close }) {
                     statusError ? createElement("div", { key: "error", role: "alert", style: styles.error }, statusError) : null,
                     pluginPollError && createElement("div",{key:"poll-error",role:"status",className:"omkt-issues"},"读取插件更新状态失败 · "+pluginPollError),
                     createElement(UpdateCheckStatus, { key: "plugin-check", scope: "plugin", state: snoozed ? null : pluginState,
+                        onRetry:()=>checkUpdateScope("plugin"),
                         onLater:()=>setReminder({version:selfUpdate.latest,until:Date.now()+3600000}),
                         onCancel:async()=>{try{await api("/self-update/cancel",{method:"POST",body:"{}"});}catch(error){setError(error.message);}} }),
                 ]),

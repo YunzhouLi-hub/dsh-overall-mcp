@@ -50,31 +50,68 @@ jobs:
         with:
           node-version: '24.x'
           registry-url: https://registry.npmjs.org
-      - name: Build and sign once
-        env:
-          OVERALL_SIGNING_KEY: ${{ secrets.OVERALL_SIGNING_KEY }}
-        run: |
-          mkdir dist
-          npm pack --ignore-scripts --pack-destination dist
-          node tools/sign-release.mjs dist
-          (cd dist && sha256sum -c SHA256SUMS.txt)
-          node -e "console.log(require('./dist/latest.json').notes.map(note=>'- '+note).join('\n'))" > dist/notes.md
-      - name: Check release order and upload draft
+      - name: Check release order and build
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           previous=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')
-          node --input-type=module -e "import {compareVersions} from './lib/updates.js';if(compareVersions(process.env.GITHUB_REF_NAME.slice(1),process.argv[1].slice(1))<=0)throw Error('版本未递增')" "$previous"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes-file dist/notes.md dist/*.tgz dist/SHA256SUMS.txt dist/latest.json
+          node --input-type=module -e "import {compareVersions} from './lib/updates.js';if(compareVersions(process.env.GITHUB_REF_NAME.slice(1),process.argv[1].slice(1))<0)throw Error('拒绝回退版本')" "$previous"
+          mkdir dist
+          npm pack --ignore-scripts --pack-destination dist
+          if [[ "$previous" == "$GITHUB_REF_NAME" ]]; then
+            echo 'state=published' >> "$GITHUB_OUTPUT"
+          else
+            releases=$(gh release list --limit 100 --json tagName,isDraft)
+            state=$(jq -r --arg tag "$GITHUB_REF_NAME" 'map(select(.tagName==$tag)) | if length==0 then "new" elif .[0].isDraft then "draft" else error("已有同名非最新发布") end' <<< "$releases")
+            echo "state=$state" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign new release
+        if: steps.release.outputs.state == 'new'
+        env:
+          OVERALL_SIGNING_KEY: ${{ secrets.OVERALL_SIGNING_KEY }}
+        run: node tools/sign-release.mjs dist
+      - name: Verify GitHub assets and publish before enabling mirrors
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ steps.release.outputs.state }}
+        run: |
+          file=$(basename dist/*.tgz)
+          if [[ "$STATE" == new ]]; then
+            node -e "console.log(require('./dist/latest.json').notes.map(note=>'- '+note).join('\n'))" > dist/notes.md
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$GITHUB_REF_NAME" --notes-file dist/notes.md "dist/$file" dist/SHA256SUMS.txt dist/latest.json
+          fi
+          gh release download "$GITHUB_REF_NAME" -D readback -p "$file" -p SHA256SUMS.txt -p latest.json
+          cmp "dist/$file" "readback/$file"
+          node tools/sign-release.mjs readback --verify
+          if [[ "$STATE" != published ]]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')" = "$GITHUB_REF_NAME"
       - name: Publish and verify npm archive
         if: inputs.npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        working-directory: readback
         run: |
-          npm publish dist/*.tgz --access public --ignore-scripts
-          curl -fsSL --retry 5 --retry-all-errors "https://registry.npmjs.org/dsh-overall-mcp/-/$(basename dist/*.tgz)" -o dist/npm.tar
-          cmp dist/*.tgz dist/npm.tar
-          (cd dist/metadata && npm publish --access public --ignore-scripts)
+          version=${GITHUB_REF_NAME#v}
+          registry=https://registry.npmjs.org
+          publish_once() {
+            local code
+            code=$(curl -sSL -o /dev/null -w '%{http_code}' "$registry/$1/$version")
+            case "$code" in
+              200) echo "$1@$version already exists, checking contents" ;;
+              404) npm publish "$2" --access public --ignore-scripts ;;
+              *) echo "Registry HTTP $code" >&2; exit 1 ;;
+            esac
+          }
+          file=$(basename ./*.tgz)
+          publish_once dsh-overall-mcp "./$file"
+          curl -fsSL --retry 5 --retry-all-errors "$registry/dsh-overall-mcp/-/$file" -o npm.tar
+          cmp "$file" npm.tar
+          publish_once dsh-overall-mcp-updates ./metadata
+          curl -fsSL --retry 5 --retry-all-errors "$registry/dsh-overall-mcp-updates/latest" -o npm.json
+          jq -e --slurpfile manifest latest.json '.releaseManifest == $manifest[0]' npm.json
       - name: Publish and verify R2
         if: inputs.r2
         env:
@@ -84,14 +121,11 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
           R2_BUCKET: ${{ vars.R2_BUCKET }}
         run: |
-          test -n "$R2_ENDPOINT" && test -n "$R2_BUCKET"
-          for file in dist/*.tgz dist/SHA256SUMS.txt dist/latest.json; do
+          test -n "$R2_ENDPOINT"
+          test -n "$R2_BUCKET"
+          for file in readback/*.tgz readback/SHA256SUMS.txt readback/latest.json; do
             key="s3://$R2_BUCKET/$(basename "$file")"
             aws s3 cp "$file" "$key" --endpoint-url "$R2_ENDPOINT" --cache-control max-age=60
             aws s3 cp "$key" dist/readback --endpoint-url "$R2_ENDPOINT"
             cmp "$file" dist/readback
           done
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

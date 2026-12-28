@@ -82,7 +82,7 @@ test('所有下载线路异常或中途取消时禁止落盘',async t=>{
   assert.deepEqual(await readdir(path.join(options.directory,manifest.sha256)),[]);
 });
 
-test('后台检查跨进程读取签名缓存，手动检查绕过缓存，断线重试后保留已验证版本',async t=>{
+async function profileUpdater(t) {
   const options = await local(t);
   const {dir} = options;
   const profile = path.join(dir,'profiles','web');
@@ -99,6 +99,11 @@ test('后台检查跨进程读取签名缓存，手动检查绕过缓存，断�
     t.after(()=>updater.stop());
     return updater;
   };
+  return { ...options, profile, plugin, save, start, events };
+}
+
+test('后台检查跨进程读取签名缓存，手动检查绕过缓存，断线重试后保留已验证版本',async t=>{
+  const {dir,save,start,events} = await profileUpdater(t);
   await save(path.join(dir,'origin.json'),signed('1.7.0'));
   const first = start();
   await first.start();
@@ -119,4 +124,80 @@ test('后台检查跨进程读取签名缓存，手动检查绕过缓存，断�
   assert.equal(stale.latest,'1.8.0');
   assert.match(stale.hint,/HTTP 404/);
   assert.equal(events.at(-1).outcome,'lookup-failed');
+});
+
+test('GitHub 静态清单缺失时，落后的镜像不能掩盖官方已发布的新版本', async t => {
+  const options = await local(t);
+  options.channels[1].github = true;
+  await writeFile(path.join(options.dir,'mirror.json'),JSON.stringify(signed('1.7.0')));
+  await writeFile(path.join(options.dir,'api.json'),JSON.stringify({ tag_name:'v1.8.0', assets:[] }));
+  const release = await discoverRelease(options);
+  assert.equal(release.latest,'1.8.0');
+  assert.equal(release.manifest,null);
+});
+
+test('同版本签名摘要变化后保留提示并禁止安装，来源恢复后重新核验',async t=>{
+  const {dir,save,start} = await profileUpdater(t);
+  const manifest = signed('1.7.0');
+  await save(path.join(dir,'origin.json'),manifest);
+  const service = start();
+  await service.check();
+  await save(path.join(dir,'origin.json'),signed('1.7.0',Buffer.from('changed')));
+  const conflict = await service.check(true);
+  assert.equal(conflict.stale,true);
+  assert.equal(conflict.blocked,true);
+  const refused = await service.install('1.7.0');
+  assert.equal(refused.reason,'verification-required');
+  await save(path.join(dir,'origin.json'),manifest);
+  const fresh = await service.check(true);
+  assert.equal(fresh.latest,manifest.version);
+  assert.equal(Boolean(fresh.blocked),false);
+});
+
+test('在校验阶段取消下载，目录内不保留安装包和临时文件',async t=>{
+  const options = await local(t);
+  const manifest = signed('1.8.0');
+  const controller = new AbortController();
+  await writeFile(path.join(options.dir,'origin.tgz'),bytes);
+  const progress = state=>{ if (state.stage==='verify') controller.abort(); };
+  await assert.rejects(stageRelease({...options,manifest,progress,signal:controller.signal}),/abort/i);
+  assert.deepEqual(await readdir(path.join(options.directory,manifest.sha256)),[]);
+});
+
+test('升级时检查当前安装来源，配置改为本地开发目录立即停止',async t=>{
+  const {dir,profile,start,save} = await profileUpdater(t);
+  await save(path.join(dir,'origin.json'),signed('1.7.0'));
+  const service = start();
+  await service.check();
+  await save(path.join(profile,'package.json'),{dependencies:{[PACKAGE]:'link:../dev'}});
+  const status = await service.check(true);
+  assert.equal(status.reason,'linked');
+  assert.equal(status.updateAvailable,false);
+});
+
+
+test('手动安装前重新检查，拒绝用户确认后已被替换的目标版本',async t=>{
+  const {dir,start,save} = await profileUpdater(t);
+  await save(path.join(dir,'origin.json'),signed('1.7.0'));
+  const service = start();
+  await service.check();
+  await save(path.join(dir,'origin.json'),signed('1.8.0'));
+  const status = await service.install('1.7.0');
+  assert.equal(status.reason,'version-changed');
+  assert.equal(service.snapshot().result.latest,'1.8.0');
+});
+
+test('官方清单校验失败时仍提示最新版本，禁止自动退回较旧的镜像包',async t=>{
+  const options = await local(t);
+  const {dir,channels} = options;
+  channels[1].github = true;
+  channels[1].url = new URL('releases/latest/download/latest.json',options.githubApi).href;
+  const manifest = signed('1.8.0');
+  await writeFile(path.join(dir,'mirror.json'),JSON.stringify(signed('1.7.0')));
+  await writeFile(path.join(dir,'api.json'),JSON.stringify({tag_name:'v1.8.0',assets:[{name:'latest.json',state:'uploaded'}]}));
+  await writeFile(path.join(dir,'latest.json'),JSON.stringify({...manifest,notes:[]}));
+  const release = await discoverRelease(options);
+  assert.equal(release.latest,'1.8.0');
+  assert.equal(release.manifest,null);
+  assert.ok(options.logs.some(([,message])=>message.includes('GitHub API') && message.includes('签名校验失败')));
 });

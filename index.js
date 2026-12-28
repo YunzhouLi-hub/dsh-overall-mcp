@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.6.0") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "a6af12ff643c4382a02047ceed760f41e9bb4480304bc95d98226873a6957762") throw new Error("client/client.js does not match the host");
+    if (digest !== "b1eca564e2c3ec41000934505921b24b095ad0e07efd1cb142088fb681e07deb") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.6.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -1161,9 +1161,9 @@ async function storeToken(dir, token, { now = Date.now } = {}) {
   await fs3.rename(tmp, file);
   return { at, masked: maskToken(value) };
 }
-async function clearToken(dir, { unlink = (file) => fs3.unlink(file) } = {}) {
+async function clearToken(dir, { unlink: unlink2 = (file) => fs3.unlink(file) } = {}) {
   try {
-    await unlink(path2.join(dir, AUTH_FILE));
+    await unlink2(path2.join(dir, AUTH_FILE));
     return true;
   } catch {
     return false;
@@ -1264,9 +1264,9 @@ async function storeGhCache(dir, { token, status, at = Date.now() } = {}) {
   untrustedGhCaches.delete(dir);
   return { at: iso };
 }
-async function clearGhCache(dir, { unlink = (file) => fs3.unlink(file) } = {}) {
+async function clearGhCache(dir, { unlink: unlink2 = (file) => fs3.unlink(file) } = {}) {
   try {
-    await unlink(path2.join(dir, GH_CACHE_FILE));
+    await unlink2(path2.join(dir, GH_CACHE_FILE));
     untrustedGhCaches.delete(dir);
     return true;
   } catch (error) {
@@ -5270,7 +5270,7 @@ function verifiedManifest(record, publicKey = PUBLIC_KEY) {
 
 // lib/release-channels.js
 import { createHash, randomUUID as randomUUID3 } from "node:crypto";
-import { mkdir as mkdir2, readFile as readFile3, writeFile as writeFile2, rename as rename2 } from "node:fs/promises";
+import { mkdir as mkdir2, readFile as readFile3, writeFile as writeFile2, rename as rename2, unlink } from "node:fs/promises";
 import path5 from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 var github = "https://github.com/" + REPOSITORY + "/releases";
@@ -5295,6 +5295,7 @@ function releaseChannels(cdn = process.env.DSH_OVERALL_MCP_UPDATE_CDN) {
   });
   channels.push({
     label: "GitHub Release",
+    github: true,
     url: github + "/latest/download/latest.json",
     archive: (m) => github + "/download/v" + m.version + "/" + m.filename
   });
@@ -5327,12 +5328,30 @@ async function readMetadata(url, signal, request, limit = 65536) {
     throw new Error("\u7248\u672C\u6570\u636E\u4E0D\u662F\u6709\u6548\u7684 JSON", { cause });
   }
 }
+async function githubRelease(githubApi, route, signal, request, publicKey, failed) {
+  const release = await readMetadata(githubApi, signal, request, 512 * 1024);
+  const latest = release.tag_name?.replace(/^v/, "");
+  if (!stableVersion(latest) || release.draft || release.prerelease) throw new Error("\u6B63\u5F0F\u53D1\u5E03\u7248\u672C\u65E0\u6548");
+  const source = "GitHub API";
+  const asset = release.assets?.find((row) => row.name === "latest.json" && row.state === "uploaded");
+  if (asset) {
+    try {
+      const url = new URL("../../download/" + release.tag_name + "/latest.json", route?.url ?? github + "/latest/download/latest.json");
+      const manifest = verifiedManifest(await readMetadata(url.href, signal, request), publicKey);
+      if (manifest.version !== latest) throw new Error("\u7248\u672C\u6807\u7B7E\u548C\u6E05\u5355\u4E0D\u4E00\u81F4");
+      return { latest, manifest, source };
+    } catch (error) {
+      failed(source, error);
+    }
+  }
+  return { latest, source, manifest: null };
+}
 async function discoverRelease({ channels, signal, request, publicKey, log, githubApi = api }) {
-  const failures = [];
+  const failures = /* @__PURE__ */ new Set();
   const failed = (label, error) => {
     signal.throwIfAborted();
     const message = label + " \xB7 " + issue(error);
-    failures.push(message);
+    failures.add(message);
     log("warn", message);
   };
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -5350,32 +5369,53 @@ async function discoverRelease({ channels, signal, request, publicKey, log, gith
         return null;
       }
     }));
-    const valid = answers.filter(Boolean).sort((a, b) => compareVersions(b.latest, a.latest));
+    const valid = answers.filter(Boolean);
+    const githubMissing = channels.find((route, i) => route.github && !answers[i]);
+    if (!valid.length || githubMissing) {
+      try {
+        valid.push(await githubRelease(githubApi, githubMissing, signal, request, publicKey, failed));
+      } catch (error) {
+        failed("GitHub API", error);
+      }
+    }
+    signal.throwIfAborted();
+    if (!valid.length) continue;
+    valid.sort((a, b) => compareVersions(b.latest, a.latest) || Number(Boolean(b.manifest)) - Number(Boolean(a.manifest)));
     const best = valid[0];
-    if (best) {
-      for (const row of valid.slice(1)) {
-        if (row.latest === best.latest && row.manifest.sha256 !== best.manifest.sha256) throw new Error("\u540C\u4E00\u7248\u672C\u7684\u7B7E\u540D\u6E05\u5355\u6458\u8981\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u505C\u6B62\u66F4\u65B0");
-        if (row.latest !== best.latest) log("warn", row.source + " \u5C1A\u672A\u540C\u6B65\uFF0C\u5F53\u524D\u4E3A " + row.latest);
+    const available = [];
+    for (const row of valid) {
+      if (row.latest !== best.latest) {
+        log("warn", row.source + " \u5C1A\u672A\u540C\u6B65\uFF0C\u5F53\u524D\u4E3A " + row.latest);
+        continue;
       }
-      return { ...best, available: valid.filter((row) => row.latest === best.latest).map((row) => row.source) };
-    }
-    try {
-      const release = await readMetadata(githubApi, signal, request, 512 * 1024);
-      const latest = release.tag_name?.replace(/^v/, "");
-      if (!stableVersion(latest) || release.draft || release.prerelease) throw new Error("\u6B63\u5F0F\u53D1\u5E03\u7248\u672C\u65E0\u6548");
-      const manifestAsset = release.assets?.find((row) => row.name === "latest.json" && row.state === "uploaded");
-      if (manifestAsset) {
-        const record = await readMetadata(github + "/download/v" + latest + "/latest.json", signal, request);
-        const manifest = verifiedManifest(record, publicKey);
-        if (manifest.version !== latest) throw new Error("\u7248\u672C\u6807\u7B7E\u548C\u6E05\u5355\u4E0D\u4E00\u81F4");
-        return { latest, manifest, source: "GitHub API" };
+      if (!row.manifest) continue;
+      if (row.manifest.sha256 !== best.manifest.sha256 || row.manifest.size !== best.manifest.size) {
+        throw new Error("\u540C\u4E00\u7248\u672C\u7684\u7B7E\u540D\u6E05\u5355\u6458\u8981\u6216\u5927\u5C0F\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u505C\u6B62\u66F4\u65B0");
       }
-      return { latest, source: "GitHub API", manifest: null };
-    } catch (error) {
-      failed("GitHub API", error);
+      available.push(row.source === "GitHub API" ? "GitHub Release" : row.source);
     }
+    return { ...best, available };
   }
-  throw new Error("\u66F4\u65B0\u7EBF\u8DEF\u5747\u4E0D\u53EF\u7528\u3002" + [...new Set(failures)].join("\uFF1B"));
+  throw new Error("\u66F4\u65B0\u7EBF\u8DEF\u5747\u4E0D\u53EF\u7528\u3002" + [...failures].join("\uFF1B"));
+}
+async function saveArchive(dest, bytes, record, signal) {
+  const tmp = dest + "." + randomUUID3() + ".tmp";
+  signal.throwIfAborted();
+  try {
+    await writeFile2(tmp, bytes, { flag: "wx", mode: 384, signal });
+    if (digest(await readFile3(tmp, { signal })) !== record.sha256) throw new Error("\u843D\u76D8\u540E\u7684\u5B89\u88C5\u5305\u6821\u9A8C\u5931\u8D25");
+    signal.throwIfAborted();
+    await rename2(tmp, dest);
+  } catch (error) {
+    if (error.code !== "EEXIST") {
+      try {
+        await unlink(tmp);
+      } catch (cleanup) {
+        if (cleanup.code !== "ENOENT") throw new AggregateError([error, cleanup], error.message + "\uFF0C\u4E34\u65F6\u6587\u4EF6\u6E05\u7406\u5931\u8D25\uFF1A" + cleanup.message);
+      }
+    }
+    throw error;
+  }
 }
 async function stageRelease({ manifest, channels, directory: directory3, request, signal, progress, log, publicKey }) {
   const record = verifiedManifest(manifest, publicKey);
@@ -5419,10 +5459,7 @@ async function stageRelease({ manifest, channels, directory: directory3, request
     }
     signal.throwIfAborted();
     progress({ stage: "verify", source: channel.label, received: size, size });
-    const tmp = dest + "." + randomUUID3() + ".tmp";
-    await writeFile2(tmp, bytes, { flag: "wx", mode: 384 });
-    await rename2(tmp, dest);
-    if (digest(await readFile3(dest)) !== sha256) throw new Error("\u843D\u76D8\u540E\u7684\u5B89\u88C5\u5305\u6821\u9A8C\u5931\u8D25");
+    await saveArchive(dest, bytes, record, signal);
     log("info", channel.label + " \u6821\u9A8C\u901A\u8FC7 " + sha256);
     return dest;
   }
@@ -5437,6 +5474,8 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
   const signal = lifetime2.signal;
   let source, file, record, result, pending, timer, download, progress, restart, installed;
   let failureAt = 0;
+  let installError = null;
+  let cancelledVersion = null;
   const options = () => ({ channels: channels ?? releaseChannels(), request, signal, log, publicKey, githubApi });
   const summary = (entry, extra) => {
     const { latest, manifest, source: line, at } = entry;
@@ -5460,16 +5499,22 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
       ...extra
     };
   };
-  const snapshot = () => ({ result, checking: Boolean(pending), progress, restartRequired: Boolean(restart) });
+  const snapshot = () => ({ result, checking: Boolean(pending), progress, installError, restartRequired: Boolean(restart) });
   const schedule = (ms) => {
     clearTimeout(timer);
     if (signal.aborted || installed || !source?.base) return;
     timer = setTimeout(async () => {
       try {
         const next = await check(true);
-        if (!signal.aborted && autoInstall && next.updateAvailable && !next.manual && !next.stale && !download) {
-          const out = await autoInstall(next.latest);
-          if (!out.ok) throw new Error(out.hint || out.reason);
+        if (!signal.aborted && autoInstall && next.updateAvailable && !next.manual && !next.stale && !download && !installed && next.latest !== cancelledVersion) {
+          try {
+            const out = await autoInstall(next.latest, next);
+            if (!out.ok) throw new Error(out.hint || out.reason);
+          } catch (error) {
+            if (signal.aborted || cancelledVersion === next.latest) return;
+            installError = "\u540E\u53F0\u5B89\u88C5\u5931\u8D25\uFF1A" + error.message;
+            log("warn", installError);
+          }
         }
       } catch (err) {
         report(err);
@@ -5482,10 +5527,29 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
     log("warn", err.message);
     emit2({ kind: "update-check", target: "plugin", outcome: "service-error", error: err.message });
   };
+  async function currentSource() {
+    const active2 = await resolveSelfSource(moduleUrl);
+    signal.throwIfAborted();
+    if (!source?.base) return false;
+    if (active2.base && active2.spec === source.spec && active2.base.version === source.base.version && active2.base.name === source.base.name) return true;
+    log("warn", "\u5B89\u88C5\u6765\u6E90\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u505C\u6B62\u66F4\u65B0\uFF1A" + (active2.reason ?? "source-changed"));
+    installError = null;
+    clearTimeout(timer);
+    record = null;
+    source = null;
+    result = {
+      checked: false,
+      updateAvailable: false,
+      reason: active2.reason ?? "source-changed",
+      hint: active2.hint ?? "\u63D2\u4EF6\u5B89\u88C5\u6765\u6E90\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u542F DSH"
+    };
+    return false;
+  }
   async function initialize() {
     source = await resolveSelfSource(moduleUrl);
     if (!source.base) {
-      result = source;
+      const { version: version2, reason, hint, checked, updateAvailable } = source;
+      result = { version: version2, reason, hint, checked, updateAvailable };
       return;
     }
     const { name: name2, version, profileDir } = source.base;
@@ -5516,21 +5580,31 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
   }
   let ready;
   function start() {
-    return ready ??= initialize().catch((error) => {
+    if (ready) return ready;
+    clearTimeout(timer);
+    return ready = initialize().catch((error) => {
       result = { checked: false, updateAvailable: false, reason: "lookup-failed", hint: "\u66F4\u65B0\u670D\u52A1\u542F\u52A8\u5931\u8D25\uFF1A" + error.message };
       ready = null;
+      if (!signal.aborted) {
+        timer = setTimeout(() => {
+          void start().catch(report);
+        }, RETRY);
+        timer.unref?.();
+      }
       throw error;
     });
   }
   async function refresh() {
     try {
+      if (!await currentSource()) return result;
       const found = await discoverRelease({ ...options(), signal: AbortSignal.any([signal, AbortSignal.timeout(38e3)]) });
       signal.throwIfAborted();
-      if (record?.manifest && (compareVersions(found.latest, record.latest) < 0 || found.latest === record.latest && found.manifest?.sha256 !== record.manifest.sha256)) {
+      if (record?.manifest && (compareVersions(found.latest, record.latest) < 0 || found.latest === record.latest && (found.manifest?.sha256 !== record.manifest.sha256 || found.manifest?.size !== record.manifest.size))) {
         throw new Error("\u5F53\u524D\u6765\u6E90\u7684\u7248\u672C\u8F83\u65E7\u6216\u6458\u8981\u53D8\u5316\uFF0C\u4FDD\u7559\u5DF2\u9A8C\u8BC1\u7684\u7248\u672C");
       }
       const next = { ...found, at: Date.now() };
       const status = summary(next);
+      if (result?.latest !== status.latest || !status.updateAvailable || status.manual) installError = null;
       if (!next.manifest && status.updateAvailable) {
         result = status;
       } else {
@@ -5543,7 +5617,7 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
       signal.throwIfAborted();
       failureAt = Date.now();
       const hint = "\u672C\u6B21\u68C0\u67E5\u5931\u8D25\uFF1A" + err.message;
-      result = record?.manifest && compareVersions(record.latest, source.base.version) > 0 ? summary(record, { cached: true, stale: true, hint }) : { version: source.base.version, checked: true, latest: null, reason: "lookup-failed", hint, updateAvailable: false };
+      result = record?.manifest && compareVersions(record.latest, source.base.version) > 0 ? summary(record, { cached: true, stale: true, blocked: true, hint }) : { version: source.base.version, checked: true, latest: null, reason: "lookup-failed", hint, updateAvailable: false };
       log("warn", hint);
     }
     emit2({
@@ -5570,20 +5644,30 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
     });
     return pending;
   }
-  async function install(expectedVersion) {
-    const current = await check(false);
+  async function install(expectedVersion, verified) {
+    await start();
+    signal.throwIfAborted();
+    const prior = result;
     if (download || installed) throw Object.assign(new Error("\u5DF2\u6709\u63D2\u4EF6\u5B89\u88C5\u4EFB\u52A1\u6216\u6B63\u5728\u7B49\u5F85\u91CD\u542F"), { status: 409 });
+    if (prior?.blocked) return { ok: false, updated: false, reason: "verification-required", hint: prior.hint };
+    if (prior && expectedVersion !== prior.latest) {
+      return { ok: false, updated: false, reason: "version-changed", hint: "\u76EE\u6807\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5" };
+    }
+    const current = verified && verified === prior ? verified : await check(true);
+    if (current?.blocked) return { ok: false, updated: false, reason: "verification-required", hint: current.hint };
+    if (current?.latest && expectedVersion !== current.latest) {
+      return { ok: false, updated: false, reason: "version-changed", hint: "\u76EE\u6807\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5" };
+    }
     if (!current?.updateAvailable || current.manual || !record?.manifest) {
       return { ok: false, updated: false, reason: current?.reason, hint: current?.hint || "\u8BF7\u91CD\u65B0\u68C0\u67E5\u63D2\u4EF6\u66F4\u65B0" };
     }
-    if (expectedVersion !== current.latest || expectedVersion !== record.manifest.version) {
+    if (expectedVersion !== record.manifest.version) {
       return { ok: false, updated: false, reason: "version-changed", hint: "\u76EE\u6807\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5" };
     }
-    const active2 = await resolveSelfSource(moduleUrl);
-    signal.throwIfAborted();
-    if (active2.spec !== source.spec || active2.base?.version !== source.base.version) throw new Error("\u63D2\u4EF6\u5B89\u88C5\u6765\u6E90\u6216\u7248\u672C\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u542F DSH");
+    if (!await currentSource()) return { ok: false, updated: false, reason: result.reason, hint: result.hint };
     if (download || installed || pending || result !== current) throw new Error("\u66F4\u65B0\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
     clearTimeout(timer);
+    installError = null;
     download = new AbortController();
     const taskSignal = AbortSignal.any([signal, download.signal]);
     try {
@@ -5599,6 +5683,8 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
           progress = state;
         }
       });
+      taskSignal.throwIfAborted();
+      if (!await currentSource()) return { ok: false, updated: false, reason: result.reason, hint: result.hint };
       taskSignal.throwIfAborted();
       progress = { ...progress, stage: "install" };
       const out = await installVerifiedArchive(manager(), dest, current);
@@ -5616,6 +5702,7 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
   }
   function cancel() {
     if (!download || progress?.stage === "install") throw Object.assign(new Error("\u5F53\u524D\u6CA1\u6709\u53EF\u4EE5\u53D6\u6D88\u7684\u4E0B\u8F7D"), { status: 409 });
+    cancelledVersion = result.latest;
     download.abort(new Error("\u5DF2\u53D6\u6D88\u63D2\u4EF6\u4E0B\u8F7D"));
   }
   function stop() {
@@ -12166,7 +12253,7 @@ async function apply(ctx) {
     dir,
     writeJson,
     manager: () => ctx.get?.("pluginManager"),
-    autoInstall: process.env.DSH_OVERALL_MCP_AUTO_INSTALL === "1" ? (version) => doSelfUpdate(version) : void 0,
+    autoInstall: process.env.DSH_OVERALL_MCP_AUTO_INSTALL === "1" ? (version, verified) => doSelfUpdate(version, verified) : void 0,
     emit: (event) => emit({ ...event, ...event.error ? { error: redactSecrets(event.error) } : {} }),
     log: (level, message) => log?.[level]?.("overall-mcp: " + redactSecrets(message)),
     request: async (url, init) => {
@@ -12298,14 +12385,14 @@ async function apply(ctx) {
     const skippedEntries = report.skippedEntries.map((row) => ({ ...row, rootLabel: rootLabels.get(row.root) }));
     return { ...report, entries, rootErrors, actions, skippedEntries };
   }
-  const doSelfUpdate = async (expectedVersion) => {
+  const doSelfUpdate = async (expectedVersion, verified) => {
     if (selfUpdateRunning) throw Object.assign(new Error("\u6B63\u5728\u5B89\u88C5\u63D2\u4EF6\u66F4\u65B0"), { status: 409 });
     if (selfUpdateRestart) throw Object.assign(new Error(`\u5DF2\u5B89\u88C5 v${selfUpdateRestart}\uFF0C\u91CD\u542F DSH \u540E\u751F\u6548`), { status: 409 });
     selfUpdateRunning = true;
     const operation = { kind: "update", target: "dsh-overall-mcp" };
     try {
       emit({ ...operation, action: "start", ...expectedVersion ? { to: expectedVersion } : {} });
-      const result = await pluginUpdater.install(expectedVersion);
+      const result = await pluginUpdater.install(expectedVersion, verified);
       for (const field of ["hint", "stdout", "stderr"]) {
         if (result[field]) result[field] = redactSecrets(result[field]);
       }
