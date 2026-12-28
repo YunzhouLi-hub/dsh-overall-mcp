@@ -5606,6 +5606,15 @@ const spaceClasses = (base, which) => `${base} ${base}-${which}`;
 let marketSession = {};
         function Section({ close }) {
             const restored = marketSession;
+            const sessionEpoch = useRef(restored.marketEpoch);
+            const verifiedEpoch = useRef(null);
+            const statusRequest = useRef(0);
+            const [verifiedTab, setVerifiedTab] = useState(null);
+            const visibleListing = (data, target) => {
+                if (data?.marketEpoch == null) return data;
+                if (tab === target && verifiedTab !== target) return null;
+                return data.marketEpoch === verifiedEpoch.current ? data : null;
+            };
 			ensureStyles();
 			const [tab, setTab] = useState("registry");
 
@@ -5675,7 +5684,8 @@ let marketSession = {};
 			const installingRef = useRef(null);
 
 			// ---- market tab state ----
-			const [market, setMarket] = useState(restored.market ?? null);
+			const [marketData, setMarket] = useState(restored.market ?? null);
+            const market = visibleListing(marketData, "market");
 			const [marketBusy, setMarketBusy] = useState(false);
 			const [marketError, setMarketError] = useState("");
 			const [marketQuery, setMarketQuery] = useState(restored.marketQuery ?? "");
@@ -5788,7 +5798,8 @@ let marketSession = {};
 			// between the click and the confirmation.
 			const [skillRemove, setSkillRemove] = useState(null);
 			const [skillRemoving, setSkillRemoving] = useState(false);
-			const [skillMarket, setSkillMarket] = useState(restored.skillMarket ?? null);
+			const [skillMarketData, setSkillMarket] = useState(restored.skillMarket ?? null);
+            const skillMarket = visibleListing(skillMarketData, "skillmarket");
 			const [skillMarketError, setSkillMarketError] = useState("");
 			const [skillMarketBusy, setSkillMarketBusy] = useState(false);
 			const [skillMarketQuery, setSkillMarketQuery] = useState(restored.skillMarketQuery ?? "");
@@ -5817,14 +5828,13 @@ let marketSession = {};
             const mcpControls = useMarketControls(setMarketPage,mcpPrefs,restored.mcpControls);
             const skillControls = useMarketControls(null,skillPrefs,restored.skillControls);
             const session = useRef(null);
-            const sessionEpoch = useRef(restored.marketEpoch);
             useEffect(() => {
                 const controls = ({ layout, status, history }) => ({ layout, status, history });
                 session.current = {
-                    marketEpoch: hostStatus?.marketEpoch ?? restored.marketEpoch,
-                    market, marketQuery, marketAppliedQuery, marketSource, marketAt, marketSort, marketGroup,
+                    marketEpoch: sessionEpoch.current,
+                    market: marketData, marketQuery, marketAppliedQuery, marketSource, marketAt, marketSort, marketGroup,
                     favOnly, favTotal, marketPage, selectedPageSize, scroll: scrollPositions.current,
-                    skillMarket, skillMarketQuery, skillMarketSort, skillMarketSource, skillMarketCategory,
+                    skillMarket: skillMarketData, skillMarketQuery, skillMarketSort, skillMarketSource, skillMarketCategory,
                     skillMarketAppliedQuery, skillMarketPage, skillMarketPageSize,
                     mcpControls: controls(mcpControls), skillControls: controls(skillControls),
                     catalogFilters: { source: marketSource, query: marketAppliedQuery },
@@ -6046,6 +6056,7 @@ let marketSession = {};
 					});
 					if (id !== state.id) return;
 					if (!Array.isArray(body?.items)) throw new Error("Skill 市场返回了无效的列表");
+                    if (!acceptListing(body)) return;
 					if (body.paging) {
 						state.filters = { ...filters, offset: body.paging.offset };
 						setSkillMarketPage(Math.floor(body.paging.offset / body.paging.limit));
@@ -6374,28 +6385,16 @@ let marketSession = {};
 			 * than the running process — is called out on that same line.
 			 */
 			async function loadStatus() {
+                const request = ++statusRequest.current;
 				try {
 					const status = await api("/status?view=panel");
-                    if (status.marketEpoch != null && sessionEpoch.current != null && sessionEpoch.current !== status.marketEpoch) {
-                        resetMarketViews();
-                        setRepoStats({});
-                        setRepoMedia({});
-                        setMediaFailures([]);
-                        setSkillMetricNote(null);
-                        setSkillBatch(null);
-                        setUpdateChecks(previous => ({ ...previous, skill: null }));
-                        setStatsBusy(false);
-                        setStarNote("");
-                        statsBatch.current++;
-                        statsRequests.current.clear();
-                        mediaRequests.current.clear();
-                        metricRefreshStamp.current.clear();
-                    }
-                    sessionEpoch.current = status.marketEpoch;
+                    if (request !== statusRequest.current) return;
+                    syncMarketEpoch(status.marketEpoch);
                     setHostStatus(status);
 					setStatusError("");
 				} catch (err) {
-					const text = String(err.message || err);
+					if (request !== statusRequest.current) return;
+                    const text = String(err.message || err);
 					// An older host has no such route. That is a version fact
 					// about the host, not a failure of this page, so it is not
 					// shown as one.
@@ -6789,6 +6788,7 @@ let marketSession = {};
 					});
                     if (id !== state.id) return;
                     if (!Array.isArray(body?.items)) throw new Error("连接器市场响应缺少 items 数组");
+                    if (!acceptListing(body)) return;
                     const { servers: receivedServers, ...listing } = body;
                     setMarket({ ...listing, listingRevision: id, metricsRefresh: options.refresh === true });
                     if (body.census?.walking) setHostStatus(prev => ({ ...prev, census: body.census }));
@@ -7078,7 +7078,94 @@ let marketSession = {};
 				if (askedTab === "calls" || askedTab === "market" || askedTab === "registry" || askedTab === "skillmarket") setTab(askedTab);
 			}, []);
 
-			function resetMarketViews() {
+			function syncMarketEpoch(epoch) {
+                if (epoch != null && sessionEpoch.current != null && sessionEpoch.current !== epoch) {
+                    resetMarketViews();
+                    marketRequest.current.filters = { query: "", source: "" };
+                    skillMarketRequest.current.filters = { query: "", source: "all", category: "all", sort: "default", limit: 20, offset: 0 };
+                    setMarketQuery("");
+                    setMarketAppliedQuery("");
+                    setMarketSource("");
+                    setMarketPage(0);
+                    setMarketAt("");
+                    setSkillMarketQuery("");
+                    setSkillMarketAppliedQuery("");
+                    setSkillMarketSource("all");
+                    setSkillMarketCategory("all");
+                    setSkillMarketSort("default");
+                    setSkillMarketPage(0);
+                    setSkillMarketPageSize(20);
+                    mcpControls.change({ history: [] });
+                    skillControls.change({ history: [] });
+                    setRepoStats({});
+                    setRepoMedia({});
+                    setMediaFailures([]);
+                    setSkillMetricNote(null);
+                    setSkillBatch(null);
+                    setUpdateChecks(previous => ({ ...previous, skill: null }));
+                    setStatsBusy(false);
+                    setStarNote("");
+                    statsBatch.current++;
+                    statsRequests.current.clear();
+                    mediaRequests.current.clear();
+                    metricRefreshStamp.current.clear();
+                }
+                verifiedEpoch.current = epoch;
+                sessionEpoch.current = epoch;
+            }
+
+            function acceptListing(body) {
+                if (body.marketEpoch == null) return true;
+                const changed = sessionEpoch.current != null && sessionEpoch.current !== body.marketEpoch;
+                syncMarketEpoch(body.marketEpoch);
+                if (changed) {
+                    setHostStatus(prev => ({ ...prev, marketEpoch: body.marketEpoch }));
+                    void loadStatus();
+                }
+                return !changed;
+            }
+
+            useEffect(() => {
+                if (tab !== "market" && tab !== "skillmarket") {
+                    setVerifiedTab(null);
+                    return;
+                }
+                let closed = false;
+                let latest = 0;
+                const verifySession = async () => {
+                    const request = ++latest;
+                    const epoch = sessionEpoch.current;
+                    if (epoch == null) return;
+                    setVerifiedTab(null);
+                    try {
+                        const state = await api("/status?view=market");
+                        if (closed || latest !== request) return;
+                        if (epoch !== sessionEpoch.current) { setVerifiedTab(tab); return; }
+                        if (!state.marketEpoch) throw new Error("宿主未返回市场会话标识");
+                        acceptListing(state);
+                        setVerifiedTab(tab);
+                    } catch (error) {
+                        if (closed || latest !== request) return;
+                        setVerifiedTab(tab);
+                        if (epoch !== sessionEpoch.current) return;
+                        resetMarketViews();
+                        console.error("[overall-mcp] 市场会话检查失败",error);
+                        const report = tab === "market" ? setMarketError : setSkillMarketError;
+                        report("市场会话检查失败：" + error.message);
+                    }
+                };
+                const held = tab === "market" ? marketData : skillMarketData;
+                if (held?.marketEpoch != null) void verifySession();
+                else setVerifiedTab(tab);
+                if (typeof window === "undefined" || !window.addEventListener) return () => { closed = true; };
+                window.addEventListener("focus", verifySession);
+                return () => {
+                    closed = true;
+                    window.removeEventListener("focus", verifySession);
+                };
+            }, [tab, space]);
+
+            function resetMarketViews() {
                 marketSession = {};
                 session.current = null;
                 marketRequest.current.id++;
@@ -7097,13 +7184,14 @@ let marketSession = {};
             const directoryChanged = Boolean(market && market.githubStamp && censusStamp && market.githubStamp !== censusStamp &&
                 ["", "github-mcp", "census"].includes(marketSource));
             useEffect(() => {
+                if (verifiedTab !== tab) return;
                 if (tab === "market" && !marketBusy && (!market || directoryChanged || market.firstScreen || market.revalidate || market.expiresAt <= Date.now())) {
                     void loadMarket({ keepPage: true, background: Boolean(market) });
                 }
                 if (tab === "skillmarket" && space === "skill" && !skillMarketBusy && (!skillMarket || skillMarket.revalidate || skillMarket.expiresAt <= Date.now())) {
                     void loadSkillMarket({ background: Boolean(skillMarket) });
                 }
-            }, [tab, space, hostStatus?.marketEpoch, censusStamp]);
+            }, [tab, space, hostStatus?.marketEpoch, censusStamp, verifiedTab]);
 
             async function run(fn, okMessage) {
 				if (actionRef.current) return;

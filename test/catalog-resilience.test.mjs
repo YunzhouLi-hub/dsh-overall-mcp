@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -207,8 +208,9 @@ test('手动刷新完成后，先发后至的目录响应不能覆盖条目与 H
   assert.equal(cache.rememberedBody(url)[0].name, 'newer');
 });
 
-test('同一账号权限顺序不影响缓存，切换账号后拒绝在途的 Skill 响应', async t => {
-  const identity = (login, scopes) => githubAccountScope({ inUse: true, login, scopes });
+test('同一账号权限顺序不影响缓存，更换凭据后拒绝在途的 Skill 响应', async t => {
+  const credential = randomUUID();
+  const identity = (login, scopes) => githubAccountScope({ inUse: true, login, scopes }, credential);
   let account = identity('Reader', ['repo', 'read:user']);
   assert.equal(account, identity('reader', ['read:user', 'repo']));
   assert.notEqual(account, identity('reader', ['read:user']));
@@ -233,7 +235,7 @@ test('同一账号权限顺序不影响缓存，切换账号后拒绝在途的 S
   let arrived = once(service, 'request');
   const old = read(false);
   await arrived;
-  account = identity('new-reader', ['repo', 'read:user']);
+  account = githubAccountScope({ inUse: true, login: 'Reader', scopes: ['repo', 'read:user'] }, randomUUID());
   arrived = once(service, 'request');
   const active = read(false);
   await arrived;
@@ -255,6 +257,25 @@ test('同一账号权限顺序不影响缓存，切换账号后拒绝在途的 S
   assert.equal(replies.length, 3);
   account = identity('Reader', ['repo', 'read:user']);
   assert.deepEqual(market.samples(), []);
+});
+
+test('同一账号和权限下更换凭据时隔离快照，凭据相同时可跨重启复用', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'market-credential-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const status = { inUse: true, login: 'reader', scopes: [] };
+  const first = 'Bearer prefix-' + randomUUID() + '-same';
+  const second = 'Bearer prefix-' + randomUUID() + '-same';
+  const account = githubAccountScope(status, first);
+  const legacy = createHash('sha256').update(JSON.stringify(['reader', []])).digest('hex');
+  assert.notEqual(account, legacy);
+  assert.notEqual(account, githubAccountScope(status, second));
+  assert.throws(() => githubAccountScope(status, undefined), /凭据/);
+  const events = [];
+  const open = () => createMarketCache(dir, 'mcp', event => events.push(event));
+  await open().write(0, { account, entries: [] });
+  const persisted = await readFile(path.join(dir, 'market-mcp.json'), 'utf8');
+  assert.ok(!persisted.includes('prefix-') && !JSON.stringify(events).includes('prefix-'));
+  assert.equal((await open().read()).account, githubAccountScope(status, first));
 });
 
 async function delayedCatalog(t, failRefresh = false) {
@@ -487,7 +508,7 @@ test('旧 Skill 快照离线迁移保留独立来源，清除旧 GitHub 列表�
   const entries = [['github', { at, items: [github] }], ['clawhub', { at, items: [claw, github], limit: 60 }]];
   const page = { items: [github, claw, official], recommendationCandidates: [github, claw, hub],
     sources: [{ id: 'github', count: 1, error: 'private/hidden' }], index: { rows: 50 }, paging: { matched: 50 } };
-  const account = githubAccountScope({ inUse: true, login: 'review', scopes: [] });
+  const account = githubAccountScope({ inUse: true, login: 'review', scopes: [] }, randomUUID());
   await writeFile(file, JSON.stringify({ version: 1, kind: 'skill', entries, page, at, stamp: 'missing', authenticated: true }));
   const read = () => createMarketCache(dir, 'skill', e => events.push(e)).read({ account });
   const saved = await read();
@@ -519,7 +540,7 @@ test('旧 Skill 快照保留原账号和样本时间，拒绝来源与 ID 不一
   const at = Date.now();
   const item = { source: 'clawhub', id: 'clawhub:one' };
   const items = [item, { source: 'clawhub', id: 'github:private/hidden' }, { source: 'unknown', id: 'unknown:one' }];
-  const account = githubAccountScope({ inUse: true, login: 'previous', scopes: [] });
+  const account = githubAccountScope({ inUse: true, login: 'previous', scopes: [] }, randomUUID());
   const page = { items, recommendationCandidates: items, sources: [], paging: {} };
   const entries = [['clawhub', { at: at - 90000, items: [...items, { source: 'official', id: 'official:stray' }] }]];
   await writeFile(path.join(dir, 'market-skill.json'), JSON.stringify({

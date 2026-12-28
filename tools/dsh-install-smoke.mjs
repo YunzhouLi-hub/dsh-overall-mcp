@@ -248,9 +248,13 @@ async function verifyMarketChanges(home) {
   const list = (get, source = 'github-mcp') => json(get, 'catalog', { method: 'POST', body: { source, limit: 10000, preferCache: true } });
   const page = get => json(get, 'skills/market?preferCache=1', { timeout: 25000 });
   const readEntries = async () => new Map(JSON.parse(await readFile(path.join(data, 'market-mcp.json'), 'utf8')).entries);
-  const account = login => storeGhCache(data, { token: randomUUID(), status: { login, scopes: [] } });
+  const account = async login => {
+    const token = 'test-A' + randomUUID() + '-end';
+    await storeGhCache(data, { token, status: { login, scopes: [] } });
+    return token;
+  };
   const offline = verify => withWeb(home, verify, true);
-  await account('review-one');
+  const firstCredential = await account('review-one');
   const seedMixedIndex = async (file, source) => {
     const location = path.join(data, file);
     const doc = JSON.parse(await readFile(location, 'utf8'));
@@ -310,6 +314,47 @@ async function verifyMarketChanges(home) {
     assert.equal((await list(get, 'census')).items.length, 35);
   });
   console.log('PASS 重启前后索引替换均同步到普通市场与普查视图');
+  const snapshot = file => readFile(path.join(data, file), 'utf8');
+  const old = JSON.parse(await snapshot('market-skill.json'));
+  const previous = { source: 'github', id: 'github:review-one/old-scope:demo', name: 'previous', title: 'previous' };
+  old.page.items.unshift(previous);
+  old.page.recommendationCandidates.unshift(previous);
+  old.entries.push(['github', { at: old.at, items: [previous] }]);
+  await writeFile(path.join(data, 'market-skill.json'), JSON.stringify(old));
+  let initialEpoch;
+  await offline(async get => {
+    const result = await page(get);
+    assert.ok(result.cached && result.items.some(item => item.id === previous.id));
+    initialEpoch = (await json(get, 'status?view=panel')).marketEpoch;
+    assert.ok(initialEpoch && result.marketEpoch === initialEpoch);
+    assert.equal((await list(get)).cached, true);
+  });
+  const nextCredential = await account('review-one');
+  await offline(async get => {
+    const auth = await json(get, 'auth');
+    assert.equal(auth.login, 'review-one');
+    assert.deepEqual(auth.scopes, []);
+    const panel = await json(get, 'status?view=panel');
+    assert.notEqual(panel.marketEpoch, initialEpoch);
+    const result = await page(get);
+    assert.equal(result.marketEpoch, panel.marketEpoch);
+    assert.notEqual(result.cached, true);
+    assert.ok(!JSON.stringify(result).includes('old-scope'));
+    assert.equal((await page(get)).cached, true);
+    const catalog = await list(get);
+    assert.equal(catalog.marketEpoch, panel.marketEpoch);
+    assert.equal(catalog.cached, false);
+    const skillCache = await snapshot('market-skill.json');
+    const mcpCache = await snapshot('market-mcp.json');
+    const newScope = JSON.parse(skillCache).account;
+    assert.notEqual(old.account, newScope);
+    assert.equal(JSON.parse(mcpCache).account, newScope);
+    assert.ok(!skillCache.includes('old-scope'));
+    const responses = JSON.stringify([result, catalog, panel]);
+    for (const key of [old.account, newScope]) assert.ok(!responses.includes(key));
+    for (const token of [firstCredential, nextCredential]) assert.ok(!(responses + skillCache + mcpCache).includes(token));
+  });
+  console.log('PASS 同账号、同权限和相同脱敏前后缀的不同凭据隔离，重启后拒绝旧快照');
   await seedMixedIndex('github-index.json', 'github-mcp');
   await account('review-two');
   await offline(async get => {

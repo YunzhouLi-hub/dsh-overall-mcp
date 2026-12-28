@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.6.2") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "7cfec8fe7889e1289e923ba9a5ae80658ccd07a6c0aeb9585b558ac8e70ab8d7") throw new Error("client/client.js does not match the host");
+    if (digest !== "df6f6bab92949ac90e379762806d5335549ac3a601eb01f3579c769da49c6316") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.6.2: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -493,7 +493,7 @@ function mergeIntoRegistry(registry, found) {
 // lib/market-cache.js
 import fs2 from "node:fs/promises";
 import path from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 // lib/skill-sources.js
 var SKILL_LIVE_REPO_SOURCES = ["official"];
@@ -509,11 +509,12 @@ var SKILL_MARKET_LABELS = {
 var CATALOG_TTL = 6 * 60 * 6e4;
 var SNAPSHOT_VERSION = 2;
 var MAX_BYTES = 32 * 1024 * 1024;
-function githubAccountScope({ inUse, login, scopes }) {
+function githubAccountScope({ inUse, login, scopes }, authorization) {
   if (!inUse) return "anonymous";
+  if (typeof authorization !== "string" || !authorization.trim()) throw new Error("\u5DF2\u767B\u5F55\u7684 GitHub \u8D26\u53F7\u7F3A\u5C11\u6709\u6548\u51ED\u636E");
   if (typeof login !== "string" || !login.trim()) return null;
   const permissions = Array.isArray(scopes) ? [...scopes].sort() : [];
-  return createHash("sha256").update(JSON.stringify([login.trim().toLowerCase(), permissions])).digest("hex");
+  return createHmac("sha256", authorization).update(JSON.stringify(["overall-mcp:market", login.trim().toLowerCase(), permissions])).digest("hex");
 }
 function validRows(items) {
   return Array.isArray(items) && items.every((item) => typeof item?.id === "string" && typeof item.source === "string");
@@ -5395,7 +5396,7 @@ function sanitizeToolDefinition(definition, { onlyPrefixed = "mcp__", onChange }
 
 // lib/plugin-updater.js
 import { readFile as readFile4 } from "node:fs/promises";
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import path7 from "node:path";
 
 // lib/self-update.js
@@ -5580,13 +5581,13 @@ function verifiedManifest(record, publicKey = PUBLIC_KEY) {
 }
 
 // lib/release-channels.js
-import { createHash as createHash2, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash, randomUUID as randomUUID4 } from "node:crypto";
 import { mkdir as mkdir2, readFile as readFile3, writeFile as writeFile2, rename as rename2, unlink } from "node:fs/promises";
 import path6 from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 var github = "https://github.com/" + REPOSITORY + "/releases";
 var api = "https://api.github.com/repos/" + REPOSITORY + "/releases/latest";
-var digest = (bytes) => createHash2("sha256").update(bytes).digest("hex");
+var digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 var issue = (err) => String(err.cause?.code || err.message || err).slice(0, 240);
 function releaseChannels(cdn = process.env.DSH_OVERALL_MCP_UPDATE_CDN) {
   const channels = [];
@@ -5869,7 +5870,7 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
       source = null;
       return;
     }
-    const id = createHash3("sha256").update(JSON.stringify([profileDir, version, source.spec])).digest("hex");
+    const id = createHash2("sha256").update(JSON.stringify([profileDir, version, source.spec])).digest("hex");
     file = path7.join(dir, "plugin-updates", id + ".json");
     try {
       const cached = JSON.parse(await readFile4(file, "utf8"));
@@ -6026,10 +6027,10 @@ function createPluginUpdater({ moduleUrl, dir, manager, request, writeJson: writ
 // lib/skill-market.js
 import nodeFs from "node:fs/promises";
 import path10 from "node:path";
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 
 // lib/skill-changes.js
-import { createHash as createHash5, randomUUID as randomUUID5 } from "node:crypto";
+import { createHash as createHash4, randomUUID as randomUUID5 } from "node:crypto";
 import fs6 from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import path9 from "node:path";
@@ -6037,7 +6038,7 @@ import path9 from "node:path";
 // lib/skills.js
 import os2 from "node:os";
 import path8 from "node:path";
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 var SKILL_FILE = "SKILL.md";
 function findSkillManifest(paths, prefix = "") {
   const name2 = SKILL_FILE.toLowerCase();
@@ -6393,7 +6394,7 @@ async function readRoot(root, fs11, signal, inventoryOnly, selectedId) {
       modifiedAt,
       dir
     };
-    skill.registrationId = createHash4("sha256").update(JSON.stringify([
+    skill.registrationId = createHash3("sha256").update(JSON.stringify([
       skill.id,
       text,
       skill.marketId,
@@ -6581,7 +6582,7 @@ async function statIfPresent(fs11, target) {
 }
 async function marketSkillTarget(root, folder, marketId, fs11) {
   const primary = path8.join(root, folder);
-  const suffix = createHash4("sha256").update(marketId).digest("hex").slice(0, 16);
+  const suffix = createHash3("sha256").update(marketId).digest("hex").slice(0, 16);
   const alternate = path8.join(root, `${folder.slice(0, 200)}--${suffix}`);
   const occupied = await statIfPresent(fs11, alternate);
   if (occupied) throw Object.assign(new Error(`Skill \u5B89\u88C5\u76EE\u5F55\u5DF2\u5B58\u5728\uFF1A${alternate}`), { status: 409 });
@@ -6605,7 +6606,7 @@ function conflict2(message) {
   return Object.assign(new Error(message), { status: 409 });
 }
 async function skillSnapshot(dir) {
-  const hash = createHash5("sha256");
+  const hash = createHash4("sha256");
   let bytes = 0;
   let files = 0;
   async function visit(folder) {
@@ -6623,7 +6624,7 @@ async function skillSnapshot(dir) {
       if (!info.isFile()) throw conflict2("\u8BF7\u5148\u624B\u52A8\u68C0\u67E5\u94FE\u63A5\u6216\u7279\u6B8A\u6587\u4EF6\uFF1A" + relative);
       bytes += info.size;
       if (++files > 1e4 || bytes > 128 * 1024 * 1024) throw conflict2("\u672C\u5730\u6280\u80FD\u76EE\u5F55\u8D85\u8FC7 10000 \u4E2A\u6587\u4EF6\u6216 128 MiB\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9");
-      hash.update(createHash5("sha256").update(await fs6.readFile(file)).digest());
+      hash.update(createHash4("sha256").update(await fs6.readFile(file)).digest());
     }
   }
   await visit(dir);
@@ -8600,7 +8601,7 @@ function githubSkillTreeRevision(body, dir) {
       }
       return [filePath, mode, sha];
     }).sort((a, b) => a[0].localeCompare(b[0], "en"));
-    return createHash6("sha256").update(JSON.stringify(files)).digest("hex");
+    return createHash5("sha256").update(JSON.stringify(files)).digest("hex");
   }
   const revision = body.tree.find((entry) => entry.type === "tree" && entry.path === dir)?.sha;
   if (!/^[a-f\d]{40}$/i.test(revision ?? "")) throw new Error("GitHub \u672A\u8FD4\u56DE\u53EF\u6BD4\u8F83\u7684\u76EE\u5F55\u7248\u672C");
@@ -9891,11 +9892,11 @@ function createSkillQuery(rows, market) {
 }
 
 // index.js
-import { createHash as createHash8, randomUUID as randomUUID8 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID8 } from "node:crypto";
 import { setTimeout as waitForRetry2 } from "node:timers/promises";
 
 // lib/skill-trash.js
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 import fs7 from "node:fs/promises";
 import path11 from "node:path";
 var stampPattern = /^(\d{4}-\d\d-\d\d)-(\d\d)-(\d\d)-(\d\d)(?:-(\d{3})-[a-f0-9-]{36})?$/;
@@ -9940,7 +9941,7 @@ async function inspect(trashRoot, stamp2, entry, roots) {
   }
   const [, date, hh, mm, ss, ms] = stampPattern.exec(stamp2);
   const removedAt = (/* @__PURE__ */ new Date(`${date}T${hh}:${mm}:${ss}.${ms ?? "000"}Z`)).toISOString();
-  const id = createHash7("sha256").update(JSON.stringify([stamp2, entry, info.dev, info.ino, info.ctimeMs, snapshot.digest])).digest("hex");
+  const id = createHash6("sha256").update(JSON.stringify([stamp2, entry, info.dev, info.ino, info.ctimeMs, snapshot.digest])).digest("hex");
   const rootInfo = await stat2(root.dir);
   let reason;
   if (rootInfo && (!rootInfo.isDirectory() || rootInfo.isSymbolicLink())) reason = "\u539F\u5B89\u88C5\u76EE\u5F55\u4E0D\u662F\u666E\u901A\u76EE\u5F55\uFF0C\u8BF7\u624B\u52A8\u6838\u5BF9";
@@ -11082,12 +11083,15 @@ async function apply(ctx) {
   subscribeCalls();
   let lastAuthObservation = "";
   let marketAccount;
-  let marketEpoch = 0;
+  let marketEpoch = randomUUID8();
+  function assertMarketEpoch(epoch) {
+    if (epoch !== marketEpoch) throw Object.assign(new Error("GitHub \u51ED\u636E\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u5E02\u573A"), { status: 409 });
+  }
   let unidentifiedCredential;
   function syncMarketAccount(status) {
-    let account = githubAccountScope(status);
+    const credential = withGithubAuth("https://api.github.com").authorization;
+    let account = githubAccountScope(status, credential);
     if (account === null) {
-      const credential = withGithubAuth("https://api.github.com").authorization;
       if (credential !== unidentifiedCredential) {
         unidentifiedCredential = credential;
         account = randomUUID8();
@@ -11097,31 +11101,33 @@ async function apply(ctx) {
     const initial = marketAccount === void 0;
     marketAccount = account;
     if (initial) return;
-    marketEpoch++;
+    marketEpoch = randomUUID8();
     resetListings();
     marketIndex.clear();
     skillPlans.clear();
     repoStatsCache.clear();
     repoStatsRevision.clear();
+    repoStatsBudget = { auth: "", retryAt: 0 };
     repoMediaCache.clear();
     repoMediaRevision.clear();
     emit({ kind: "market-cache", action: "account-changed", revision: marketEpoch });
   }
   const refreshGithubAuth = async ({ force = false, useGh = "auto" } = {}) => {
+    let status;
     try {
-      const status = await resolveGithubAuth({ dir, force, useGh });
-      syncMarketAccount(status);
-      const observation = `${status.checkedAt}:${status.source}:${status.error ?? ""}`;
-      if (observation !== lastAuthObservation && useGh === "auto") {
-        lastAuthObservation = observation;
-        emit({ kind: "auth", action: "auto-resolve", source: status.source, inUse: status.inUse, cached: status.cached === true, ...status.error ? { error: status.error } : {} });
-        if (status.error) log?.warn?.(`overall-mcp: automatic GitHub login detection: ${status.error}`);
-      }
-      return status;
+      status = await resolveGithubAuth({ dir, force, useGh });
     } catch (err) {
       log?.warn?.(`overall-mcp: GitHub credential resolution failed: ${String(err?.message ?? err)}`);
-      return githubAuthStatus();
+      status = githubAuthStatus();
     }
+    syncMarketAccount(status);
+    const observation = `${status.checkedAt}:${status.source}:${status.error ?? ""}`;
+    if (observation !== lastAuthObservation && useGh === "auto") {
+      lastAuthObservation = observation;
+      emit({ kind: "auth", action: "auto-resolve", source: status.source, inUse: status.inUse, cached: status.cached === true, ...status.error ? { error: status.error } : {} });
+      if (status.error) log?.warn?.(`overall-mcp: automatic GitHub login detection: ${status.error}`);
+    }
+    return status;
   };
   const installsFile = path14.join(dir, "installs.json");
   let installs = await readInstalls(installsFile);
@@ -12036,7 +12042,7 @@ async function apply(ctx) {
         ms: Date.now() - started,
         errors: failed.map((row) => ({ source: row.id, message: redactSecrets(row.error) }))
       });
-      return { ...result, cacheError: skillDisk.error, expiresAt: retry, revalidate: Boolean(hit && (saved.revalidate || retry <= Date.now())) };
+      return { ...result, marketEpoch, cacheError: skillDisk.error, expiresAt: retry, revalidate: Boolean(hit && (saved.revalidate || retry <= Date.now())) };
     });
   }
   function publicGithubStatus(auth) {
@@ -12150,11 +12156,11 @@ async function apply(ctx) {
   }
   async function listRepositorySkills(id) {
     await refreshGithubAuth();
-    const account = marketAccount;
+    const epoch = marketEpoch;
     const item = marketIndex.get(id)?.item;
     if (!isGithubCollection(item)) throw Object.assign(new Error("\u8BF7\u5237\u65B0\u5E02\u573A\u540E\u91CD\u65B0\u9009\u62E9 GitHub \u4ED3\u5E93"), { status: 409 });
     const result = await marketFor().repositorySkills(item);
-    if (marketAccount !== account) throw Object.assign(new Error("GitHub \u8D26\u53F7\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u4ED3\u5E93"), { status: 409 });
+    assertMarketEpoch(epoch);
     rememberMarketItems(result.items);
     emit({ kind: "skill-repository", target: result.repo, commit: result.commit, count: result.items.length });
     return result;
@@ -12935,7 +12941,7 @@ async function apply(ctx) {
     return [...CATALOG_SOURCES, ...customSources.map((row) => row.id)];
   }
   function directoryScope() {
-    return createHash8("sha256").update(JSON.stringify(customSources)).digest("hex");
+    return createHash7("sha256").update(JSON.stringify(customSources)).digest("hex");
   }
   async function restoreDirectory(cache) {
     const saved = await catalogDisk.read();
@@ -13602,7 +13608,7 @@ async function apply(ctx) {
       githubIndex,
       githubWalk
     });
-    if (epoch !== marketEpoch) throw Object.assign(new Error("GitHub \u8D26\u53F7\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6\u76EE\u5F55"), { status: 409 });
+    assertMarketEpoch(epoch);
     const directoryChanged = Object.entries(result.sources).some(([id, row]) => !catalogSourceQuery(id, q, githubIndex) && (row.error ? row.stale : !row.cached));
     const totalChanged = !source && !q && directoryTotal !== result.total;
     if (!censusView && !result.firstScreen && !result.revalidate && !result.superseded && (directoryChanged || totalChanged) && stamp2 === githubIndexStamp && revision === catalogDisk.generation) {
@@ -13643,7 +13649,11 @@ async function apply(ctx) {
         emit(event);
       }
     }
+    const census = githubCrawl ? await censusState() : null;
+    const { servers } = await serversPayload();
+    assertMarketEpoch(epoch);
     return {
+      marketEpoch,
       // Evidence first: `annotateItem` derives `installable` from the row's
       // install, so a recovered command has to be on the row before it runs.
       items,
@@ -13660,7 +13670,7 @@ async function apply(ctx) {
       // carried separately (`deduped`) so the line can say where the difference
       // went instead of leaving the reader to wonder why the parts sum to more
       // than the whole.
-      ...githubCrawl ? { census: await censusState() } : {},
+      ...census ? { census } : {},
       counts: result.mergedCounts,
       deduped: result.deduped,
       sources: result.sources,
@@ -13675,7 +13685,7 @@ async function apply(ctx) {
       // would otherwise attribute to the upstream alone. Absent for every real
       // source read, which is every read that existed before this.
       ...result.aliasOf ? { aliasOf: result.aliasOf } : {},
-      servers: (await serversPayload()).servers
+      servers
     };
   }
   function sourcesPayload() {
@@ -13743,6 +13753,7 @@ async function apply(ctx) {
   let repoStatsBudget = { auth: "", retryAt: 0 };
   async function doRepoStats({ repos = [], refresh = false } = {}) {
     await refreshGithubAuth();
+    const epoch = marketEpoch;
     const auth = withGithubAuth("https://api.github.com").authorization ?? "";
     if (repoStatsBudget.auth !== auth) repoStatsBudget = { auth, retryAt: 0 };
     const keys = [...new Set((Array.isArray(repos) ? repos : []).map((r) => String(r ?? "").trim()).filter((r) => /^[\w.-]+\/[\w.-]+$/.test(r)))].slice(0, REPO_STATS_MAX);
@@ -13777,6 +13788,7 @@ async function apply(ctx) {
         const [owner, repo] = key.split("/");
         return { key, owner, repo };
       })) : { errors: [], rateLimited: false };
+      assertMarketEpoch(epoch);
       for (const key of stale) {
         if (repoStatsRevision.get(key) === revisions.get(key) && fetched[key]) {
           repoStatsCache.set(key, { at: Date.now(), data: fetched[key] });
@@ -13814,6 +13826,7 @@ async function apply(ctx) {
   const REPO_MEDIA_MAX = 24;
   const REPO_MEDIA_CACHE_MAX = 120;
   async function doRepoMedia({ repos = [], refresh = false } = {}) {
+    const epoch = marketEpoch;
     const keys = [...new Set((Array.isArray(repos) ? repos : []).map((r) => String(r ?? "").trim()).filter((r) => /^[\w.-]+\/[\w.-]+$/.test(r)))].slice(0, REPO_MEDIA_MAX);
     const now = Date.now();
     const media = {};
@@ -13838,6 +13851,7 @@ async function apply(ctx) {
       let fetched;
       try {
         fetched = await collectRepoMedia(stale, { max: stale.length });
+        assertMarketEpoch(epoch);
         const failed = new Set((fetched.errors ?? []).map((e) => e.repo));
         for (const key of stale) {
           const data = fetched.media?.[key] ?? { repo: key, images: [], og: null };
@@ -14096,7 +14110,14 @@ async function apply(ctx) {
       // source as unavailable while the reason lived in a process that had
       // already exited; these two are the answer to "which build is this, and
       // what happened?" (see lib/events.js).
-      ["/api/overall-mcp/status", ["GET"], guard(async (req) => json(await statusPayload(new URL(req.url).searchParams.get("view") === "panel")))],
+      ["/api/overall-mcp/status", ["GET"], guard(async (req) => {
+        const view = new URL(req.url).searchParams.get("view");
+        if (view === "market") {
+          await initialAuth;
+          return json({ marketEpoch });
+        }
+        return json(await statusPayload(view === "panel"));
+      })],
       // The GitHub credential, as a separate resource rather than a corner of
       // /status. One entry per path: the host keys registrations by path, so a
       // second entry for `/auth` would replace this one instead of adding a
@@ -14315,13 +14336,16 @@ async function apply(ctx) {
       ["/api/overall-mcp/skills/market/metrics", ["POST"], guard(async (req) => {
         const body = await readBody(req);
         if (!Array.isArray(body.ids) || body.ids.length > 200 || body.ids.some((id) => typeof id !== "string" || id.length > 512)) return json({ error: "\u6280\u80FD\u7EDF\u8BA1\u8BF7\u6C42\u9700\u8981\u6709\u6548\u7684 id \u5217\u8868\uFF08\u6700\u591A200\u4E2A\uFF09" }, 400);
+        const epoch = marketEpoch;
         const items = [...new Set(body.ids)].map((id) => {
           const item = marketIndex.get(id)?.item;
           if (!item) throw Object.assign(new Error("unknown skill id, list the market first"), { status: 404 });
           return item;
         });
         if (items.some((item) => item.source === "github" && !item.collection)) await refreshGithubAuth();
+        assertMarketEpoch(epoch);
         const result = await marketFor().metrics({ items, refresh: body.refresh === true });
+        assertMarketEpoch(epoch);
         if (result.errors.length) log?.warn?.(`overall-mcp: skill statistics refresh incomplete: ${result.errors.map((row) => `${row.id}: ${row.message}`).join("; ")}`);
         emit({ kind: "skill-metrics", requested: result.requested, updated: result.updated, errors: result.errors.length });
         return json(result);
