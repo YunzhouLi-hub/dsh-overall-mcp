@@ -62,7 +62,7 @@ window.__ModuleLoader__.load({
 		// probe also checks CHANGELOG.md's newest section is this version, since
 		// a release note that stops at an older build tells a reader what
 		// changed in code they are not running.
-		const CLIENT_VERSION = "1.6.1";
+		const CLIENT_VERSION = "1.6.2";
 		// Where 「点个 star」 points. A constant, not a config: it is this
 		// plugin's own repository, and a panel that could be pointed at another
 		// repository would be asking for a star it does not deserve.
@@ -324,7 +324,6 @@ window.__ModuleLoader__.load({
 				display: "flex", flexDirection: "column", gap: 8,
 				fontSize: 14, lineHeight: 1.5, color: T.text,
 				fontFamily: "OverallInter, 'Microsoft YaHei UI', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif",
-            background: "light-dark(#f8f9fc, var(--dsw-alias-bg-base, #131922))",
 				height: "100%", boxSizing: "border-box", overflow: "hidden",
 				width: "100%", maxWidth: 1120, marginInline: "auto", minWidth: 0,
 				minHeight: 0,
@@ -2776,7 +2775,7 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
 					+ ".omkt-star,.omkt-star svg,.omkt-star::after{transition:none;animation:none}}",
 				".omkt-page{--ui-paper:light-dark(#fff,#1b2331);--ui-soft:light-dark(#eff2f7,#263044);--ui-accent:light-dark(#405ff0,#9ab1ff);--ui-tint:light-dark(#eaf0ff,#2b3d63);--ui-line:light-dark(#dee4ed,#38445a);--ui-ink:light-dark(#172137,#edf1fb);--ui-sub:light-dark(#58667c,#bfcbde);--ui-gap:clamp(14px,1.6vw,24px);font-variant-numeric:tabular-nums}",
 				".omkt-page button,.omkt-page select{font-family:inherit}",
-				".omkt-header,.omkt-navigation{background:var(--ui-paper);margin-inline:calc(-1 * var(--ui-gap));padding-inline:var(--ui-gap)}",
+				".omkt-header,.omkt-navigation{margin-inline:calc(-1 * var(--ui-gap));padding-inline:var(--ui-gap)}",
 				".omkt-header{margin-top:-12px;margin-bottom:-8px!important;padding-top:12px;position:relative}",
 				".omkt-pagehead{flex-wrap:wrap!important;padding-bottom:5px}",
 				".omkt-pagehead>div:last-child{margin-left:auto;gap:10px!important}",
@@ -2837,7 +2836,6 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
 				".omkt-reg-status[data-state=on]{background:light-dark(#e6f8f0,#143932);color:light-dark(#087450,#76dfb4)!important}",
 				".omkt-reg-status:is([data-state=error],[data-state=unhealthy]){background:light-dark(#fff1df,#532d23);color:light-dark(#ac4f16,#ffb483)!important}",
 				".omkt-reg-table .omkt-sabout,.omkt-reg-table .omkt-reg-source{font-size:13px!important}",
-				".omkt-skill-tools{background:light-dark(#f8f9fc,var(--dsw-alias-bg-base,#131922))}",
 				".omkt-market-search{flex-wrap:wrap}.omkt-market-search .omkt-market-categories{flex:1 0 100%;max-width:100%;box-sizing:border-box}.omkt-market-search .omkt-market-categories .omkt-select{height:32px!important;max-width:145px;width:auto!important}",
 				".omkt-scrim{place-items:stretch end!important;padding:0!important;background:rgba(16,24,40,.37)!important;z-index:100!important}",
 				".omkt-scrim [data-sheet]{box-sizing:border-box;width:min(600px,100%)!important;max-width:100%;min-width:0;display:flex!important;flex-direction:column;border-radius:0!important;gap:15px!important;overflow:auto!important;overflow-wrap:anywhere}",

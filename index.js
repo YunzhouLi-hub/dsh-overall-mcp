@@ -6,11 +6,11 @@ import { readFileSync as readReleaseFile } from "node:fs";
   const manifestUrl = new URL("./package.json", import.meta.url);
   try {
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
-    if (manifest.version !== "1.6.1") throw new Error("package.json version does not match the host");
+    if (manifest.version !== "1.6.2") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "682a0f61ee6c9daec86de674e10751b8784c7abe616310c20bdda5f67996bebb") throw new Error("client/client.js does not match the host");
+    if (digest !== "5c9f53b72e6c5b9ee270bfa1cc0d7971b56f8c9f2c83f48f8bc5d68932c6d620") throw new Error("client/client.js does not match the host");
   } catch (cause) {
-    throw new Error("dsh-overall-mcp 1.6.1: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
+    throw new Error("dsh-overall-mcp 1.6.2: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
 }
 
