@@ -1,0 +1,301 @@
+// Exercise the packaged artifact with the Windows DSH Desktop distribution's own host and pnpm.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { activateSkill, skillSnapshot } from '../lib/skill-changes.js';
+import { storeGhCache } from '../lib/github-auth.js';
+import { readSkills, SKILL_ICON_METADATA } from '../lib/skills.js';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { access, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const [app, oldPackage, newPackage, parent, ...extra] = process.argv.slice(2).map(arg => path.resolve(arg));
+if (!app || !oldPackage || !newPackage || !parent || extra.length) {
+  throw new Error('Usage: node tools/dsh-install-smoke.mjs <DeepSeek Harness.exe> <old.tgz> <new.tgz> <test-output-dir>');
+}
+await Promise.all([access(app), access(oldPackage), access(newPackage)]);
+await mkdir(parent, { recursive: true });
+const root = await mkdtemp(path.join(parent, 'dsh-install-'));
+const cli = path.join(path.dirname(app), 'resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js');
+const redact = value => value.replace(/([?&]token=)[^\s&]+/g, '$1[redacted]');
+const run = (args, home, offline = false) => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/KEY|SECRET|TOKEN|PASSWORD|^NODE_OPTIONS$|^NODE_PATH$/i.test(key)));
+  Object.assign(env, {
+    ELECTRON_RUN_AS_NODE: '1', DSH_HOME: home, USERPROFILE: home, HOME: home,
+    APPDATA: home, LOCALAPPDATA: home, npm_config_store_dir: path.join(root, 'pnpm-store'),
+  });
+  if (offline) Object.assign(env, { NODE_USE_ENV_PROXY: '1', HTTPS_PROXY: 'http://127.0.0.1:1', HTTP_PROXY: 'http://127.0.0.1:1', NO_PROXY: '127.0.0.1,localhost' });
+  const child = spawn(app, ['--expose-internals', cli, ...args], { cwd: home, env, windowsHide: true, stdio: ['ignore','pipe','pipe'] });
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', chunk => { output += chunk; });
+  const closed = once(child, 'close');
+  const timeout = setTimeout(() => child.kill(), 45_000);
+  child.once('close', () => clearTimeout(timeout));
+  return { child, closed, output: () => output };
+};
+async function command(args, home) {
+  const job = run(args, home);
+  const [code] = await job.closed;
+  assert.equal(code, 0, redact(job.output()));
+  return job.output();
+}
+const profileArgs = ['--profile', 'web'];
+const pkgFile = home => path.join(home, 'profiles/web/node_modules/dsh-overall-mcp/package.json');
+async function install(home, packagePath) {
+  await command(['plugin', ...profileArgs, 'add', packagePath], home);
+  const profile = JSON.parse(await readFile(path.join(home, 'profiles/web/package.json'), 'utf8'));
+  assert.ok(profile.dsh.profile.bundles.includes('dsh-overall-mcp'));
+  assert.match(profile.dependencies['dsh-overall-mcp'], new RegExp(path.basename(packagePath).replaceAll('.', '\\.')));
+}
+async function withWeb(home, verify, offline = false) {
+  const job = run([...profileArgs, '--no-open', '--port', '0'], home, offline);
+  try {
+    let url;
+    for (let tries = 0; tries < 100; tries++) {
+      url = job.output().match(/dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=[\w%-]+)/)?.[1];
+      if (url || job.child.exitCode !== null) break;
+      await delay(100);
+    }
+    assert.ok(url, 'Host did not start: ' + redact(job.output()));
+    const entry = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    assert.equal(entry.status, 303);
+    const cookie = entry.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
+    assert.ok(cookie, 'Host did not issue a login cookie');
+    const address = new URL(url).origin;
+    const get = async (resource, { method = 'GET', timeout = 5000, body } = {}) => {
+      const start = Date.now();
+      try {
+        return await fetch(new URL('/api/overall-mcp/' + resource, address), {
+          method, headers: { Cookie: cookie, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout),
+        });
+      } catch (error) {
+        throw new Error(method + ' ' + resource + ' failed after ' + (Date.now() - start) + ' ms: ' + error.message, { cause: error });
+      }
+    };
+    await verify(get, () => redact(job.output()));
+  } finally {
+    job.child.kill();
+    await job.closed;
+  }
+}
+async function json(get, resource, options) {
+  const res = await get(resource, options);
+  assert.equal(res.status, 200, 'Unexpected status for ' + resource);
+  return res.json();
+}
+async function verifyPackage(home, version, { featuredMarket = false, scopedUpdates = false } = {}) {
+  assert.equal(JSON.parse(await readFile(pkgFile(home), 'utf8')).version, version);
+  await withWeb(home, async (get, output) => {
+    if (featuredMarket) {
+      const panel = await json(get, 'status?view=panel');
+      assert.equal(panel.plugin.version, version);
+      assert.equal(panel.skillIndex.loaded, false);
+      assert.equal(panel.skillIndex.walking, false);
+      assert.equal('rows' in panel.skillIndex, false);
+    }
+    const status = await json(get, 'status');
+    if (featuredMarket) assert.equal(status.skillIndex.rows, 1);
+    assert.equal(status.plugin.version, version, output());
+    assert.ok(Array.isArray((await json(get, 'servers')).servers));
+    const skills = await json(get, 'skills');
+    assert.ok(skills.skills.some(row => row.name === 'smoke-fixture'));
+    if (version !== '1.0.4') {
+      const usage = await json(get, 'skills/usage');
+      assert.ok(usage.usage.some(row => row.name === 'smoke-fixture' && row.count === 1));
+    }
+    if (featuredMarket) {
+      const manifest = JSON.parse(await readFile(path.join(path.dirname(pkgFile(home)), 'lib/featured-skills.json'), 'utf8'));
+      const collection = manifest.find(row => row.repo === 'obra/superpowers');
+      assert.ok(collection?.skills.some(row => row.name === 'using-superpowers'));
+      const market = await json(get, 'skills/market?source=github&query=obra%2Fsuperpowers&limit=100', { timeout: 30000 });
+      assert.equal(market.paging.mode, 'index');
+      assert.equal(market.paging.matched, collection.skills.length);
+      assert.ok(market.items.every(row => row.collection === collection.repo && row.install.ref === collection.ref));
+    }
+    if (scopedUpdates) {
+      const mcp = await json(get, 'mcp/updates', { method: 'POST' });
+      assert.ok(Array.isArray(mcp.entries));
+      assert.equal(mcp.self, undefined);
+      const skill = await json(get, 'skills/updates', { method: 'POST', timeout: 45000 });
+      assert.ok(skill.skipped['未记录市场来源'] >= 1);
+      assert.equal(skill.self, undefined);
+      const self = await json(get, 'self?refresh=1', { timeout: 45000 });
+      assert.equal(self.version, version);
+      assert.equal(self.checked, true);
+      if (self.reason === 'lookup-failed') throw new Error(self.hint);
+      assert.match(self.latest, /^\d+\.\d+\.\d+/);
+      if (self.manual) assert.ok(!self.updateAvailable || self.hint);
+      else assert.ok(self.size > 0 && Array.isArray(self.notes));
+      console.log('PASS DSH 更新检查', self.latest, self.source, self.reason);
+      assert.match(self.releaseUrl, /^https:\/\/github\.com\/YunzhouLi-hub\/dsh-overall-mcp\/releases\/tag\//);
+    }
+    assert.doesNotMatch(output(), /overall-mcp.*(?:failed to import|did not activate)/i);
+  });
+}
+async function fixture(name) {
+  const home = path.join(root, name);
+  const skill = path.join(home, 'skills/smoke-fixture/SKILL.md');
+  const calls = path.join(home, 'overall-mcp/calls.jsonl');
+  const index = path.join(home, 'overall-mcp/skills-index.json');
+  await mkdir(path.dirname(skill), { recursive: true });
+  await mkdir(path.dirname(calls), { recursive: true });
+  await writeFile(skill, '---\nname: smoke-fixture\ndescription: Local install smoke fixture\n---\n');
+  await writeFile(calls, JSON.stringify({ id: 'smoke', skill: 'smoke-fixture', space: 'skill', status: 'ok', startedAt: new Date().toISOString() }) + '\n');
+  await writeFile(index, JSON.stringify({
+    version: 1, at: new Date().toISOString(), complete: true,
+    rows: [{ id: 'github:fixture/smoke', source: 'github', name: 'fixture', title: 'fixture' }],
+  }));
+  const readFixture = () => Promise.all([skill, calls, index].map(file => readFile(file)));
+  const snapshot = await readFixture();
+  return { home, check: async () => assert.deepEqual(await readFixture(), snapshot) };
+}
+// Rename a newly written file over the installed entry: never mutate a pnpm hardlink in place.
+async function replace(file, bytes) {
+  const staged = file + '.smoke-new';
+  await writeFile(staged, bytes, { flag: 'wx' });
+  await rename(staged, file);
+}
+
+console.log('Testing DSH', (await command(['--version'], root)).trim());
+const fresh = await fixture('fresh');
+await install(fresh.home, newPackage);
+const nextVersion = JSON.parse(await readFile(pkgFile(fresh.home), 'utf8')).version;
+const sourceVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
+const marketChecks = { featuredMarket: nextVersion === sourceVersion, scopedUpdates: nextVersion === sourceVersion };
+await verifyPackage(fresh.home, nextVersion, marketChecks);
+await fresh.check();
+console.log('PASS fresh install: MCP and Skill registries, usage' + (marketChecks.featuredMarket ? ', and bundled Skill market on an existing index' : ''));
+if (marketChecks.scopedUpdates) console.log('PASS packaged MCP, Skill, and plugin update endpoints are independently callable');
+const upgrade = await fixture('upgrade');
+await install(upgrade.home, oldPackage);
+const oldVersion = JSON.parse(await readFile(pkgFile(upgrade.home), 'utf8')).version;
+await verifyPackage(upgrade.home, oldVersion);
+const oldRoot = path.dirname(pkgFile(upgrade.home));
+const newRoot = path.dirname(pkgFile(fresh.home));
+const staleClient = await readFile(path.join(oldRoot, 'client/client.js'));
+if (oldVersion === '1.0.4') {
+await replace(path.join(oldRoot, 'lib/skill-market.js'), await readFile(path.join(newRoot, 'lib/skill-market.js')));
+await withWeb(upgrade.home, async (get, output) => {
+  assert.equal((await get('status')).status, 404);
+  for (let tries = 0; tries < 40 && !output().includes("does not provide an export named 'skillSourcePage'"); tries++) await delay(50);
+  assert.match(output(), /does not provide an export named 'skillSourcePage'/);
+});
+console.log('PASS reproduced the mixed 1.0.4 install failure');
+}
+await install(upgrade.home, newPackage);
+await verifyPackage(upgrade.home, nextVersion, marketChecks);
+await upgrade.check();
+console.log(`PASS package upgrade: ${oldVersion} → ${nextVersion}, existing Skill, index, and call log preserved`);
+
+const clientPath = path.join(newRoot, 'client/client.js');
+const goodClient = await readFile(clientPath);
+try {
+  await replace(clientPath, staleClient);
+  await withWeb(fresh.home, async (get, output) => {
+    assert.equal((await get('status')).status, 404);
+    for (let tries = 0; tries < 40 && !output().includes('client/client.js does not match the host'); tries++) await delay(50);
+    assert.match(output(), /插件文件不完整或版本不一致.*client\/client\.js does not match the host/);
+  });
+} finally {
+  await replace(clientPath, goodClient);
+}
+await verifyPackage(fresh.home, nextVersion, marketChecks);
+console.log('PASS mixed client detected immediately with an actionable diagnostic');
+
+if (nextVersion === sourceVersion) {
+  const id = 'plugin:smoke-fixture';
+  await withWeb(upgrade.home, async get => {
+    const { registrationId } = (await json(get, 'skills')).skills.find(row => row.id === id);
+    assert.match(registrationId, /^[0-9a-f]{64}$/);
+    const moved = await json(get, 'skills/remove', { method: 'POST', body: { id, registrationId, confirm: true } });
+    assert.equal(moved.ok, true);
+    assert.ok(!(await json(get, 'skills')).skills.some(row => row.id === id));
+  });
+  await withWeb(upgrade.home, async get => {
+    const { items } = await json(get, 'skills/trash');
+    assert.equal(items.length, 1);
+    assert.equal(items[0].skillId, id);
+    const result = await json(get, 'skills/restore', { method: 'POST', body: { id: items[0].id, confirm: true } });
+    assert.equal(result.dir, path.join(upgrade.home, 'skills', 'smoke-fixture'));
+    assert.ok((await json(get, 'skills')).skills.some(row => row.id === id));
+    assert.deepEqual((await json(get, 'skills/trash')).items, []);
+  });
+  await upgrade.check();
+  console.log('PASS removal, host restart, recovery, and exact preservation of the Skill, index, and call log');
+}
+
+async function verifyMarketChanges(home) {
+  const data = path.join(home, 'overall-mcp');
+  const current = path.join(home, 'skills/revision');
+  const staged = path.join(home, 'skills/.next');
+  const marketId = 'clawhub:tests/revision';
+  for (const [folder, revision] of [[current, 'one'], [staged, 'two']]) {
+    await mkdir(folder, { recursive: true });
+    await writeFile(path.join(folder, 'SKILL.md'), '---\nname: revision\n---\n' + revision);
+    await writeFile(path.join(folder, SKILL_ICON_METADATA), JSON.stringify({ marketId }));
+  }
+  const { marketInstallations } = await readSkills({ roots: [{ id: 'plugin', label: 'DSH', dir: path.dirname(current) }], includeMarketInstallations: true });
+  const skill = marketInstallations.find(row => row.marketId === marketId);
+  const expected = (await skillSnapshot(current)).digest;
+  await activateSkill({ skill, expected, staged });
+  const census = size => writeFile(path.join(data, 'github-index.json'), JSON.stringify({
+    at: new Date().toISOString(), complete: true, paused: true,
+    rows: Array.from({ length: size }, (_, n) => ({ source: 'github-mcp', id: 'github:test/mcp-' + n, title: 'Project ' + n })),
+  }));
+  const list = (get, source = 'github-mcp') => json(get, 'catalog', { method: 'POST', body: { source, limit: 10000, preferCache: true } });
+  const page = get => json(get, 'skills/market?preferCache=1', { timeout: 25000 });
+  const readEntries = async () => new Map(JSON.parse(await readFile(path.join(data, 'market-mcp.json'), 'utf8')).entries);
+  const account = login => storeGhCache(data, { token: randomUUID(), status: { login, scopes: [] } });
+  const offline = verify => withWeb(home, verify, true);
+  await account('review-one');
+  await census(15);
+  await offline(async get => {
+    const plan = async () => {
+      const report = await json(get, 'skills/updates', { method: 'POST' });
+      const action = report.actions.find(row => row.id === skill.id);
+      assert.ok(action?.canRollback && action.token, action?.reason);
+      return action;
+    };
+    await plan();
+    await page(get);
+    assert.equal((await page(get)).cached, true);
+    const { id, token } = await plan();
+    const restored = await json(get, 'skills/change', { method: 'POST', body: { id, token, action: 'rollback', confirm: true } });
+    assert.ok(restored.ok);
+    assert.equal((await skillSnapshot(current)).digest, expected);
+    assert.equal((await list(get)).items.length, 15);
+    assert.equal((await list(get)).cached, true);
+  });
+  console.log('PASS 打开市场前后均能生成回滚计划，回滚后完整目录与原版一致');
+  await offline(async get => {
+    assert.equal((await page(get)).cached, true);
+    const added = await json(get, 'sources', { method: 'POST', body: { url: 'https://example.org/market-check.json' } });
+    assert.equal((await readEntries()).get('github-mcp').items.length, 15);
+    await json(get, 'sources/remove', { method: 'POST', body: { id: added.source.id } });
+    assert.equal((await list(get)).cached, true);
+    assert.equal((await readEntries()).get('github-mcp').items.length, 15);
+  });
+  console.log('PASS 重启后先修改自定义源仍保留原目录');
+  await census(25);
+  await offline(async get => {
+    assert.equal((await list(get)).items.length, 25);
+    assert.equal((await list(get, 'census')).items.length, 25);
+    await census(35);
+    assert.equal((await list(get)).items.length, 35);
+    assert.equal((await list(get, 'census')).items.length, 35);
+  });
+  console.log('PASS 重启前后索引替换均同步到普通市场与普查视图');
+  await account('review-two');
+  await offline(async get => {
+    assert.equal((await json(get, 'auth')).login, 'review-two');
+    assert.notEqual((await page(get)).cached, true);
+    assert.equal((await page(get)).cached, true);
+    assert.equal((await list(get)).cached, false);
+    assert.equal((await list(get)).cached, true);
+  });
+  console.log('PASS 切换已登录账号后重新建立市场缓存');
+}
+
+if (nextVersion === sourceVersion) await verifyMarketChanges(fresh.home);

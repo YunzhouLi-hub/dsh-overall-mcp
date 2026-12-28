@@ -5817,9 +5817,11 @@ let marketSession = {};
             const mcpControls = useMarketControls(setMarketPage,mcpPrefs,restored.mcpControls);
             const skillControls = useMarketControls(null,skillPrefs,restored.skillControls);
             const session = useRef(null);
+            const sessionEpoch = useRef(restored.marketEpoch);
             useEffect(() => {
                 const controls = ({ layout, status, history }) => ({ layout, status, history });
                 session.current = {
+                    marketEpoch: hostStatus?.marketEpoch ?? restored.marketEpoch,
                     market, marketQuery, marketAppliedQuery, marketSource, marketAt, marketSort, marketGroup,
                     favOnly, favTotal, marketPage, selectedPageSize, scroll: scrollPositions.current,
                     skillMarket, skillMarketQuery, skillMarketSort, skillMarketSource, skillMarketCategory,
@@ -6373,7 +6375,24 @@ let marketSession = {};
 			 */
 			async function loadStatus() {
 				try {
-					setHostStatus(await api("/status?view=panel"));
+					const status = await api("/status?view=panel");
+                    if (status.marketEpoch != null && sessionEpoch.current != null && sessionEpoch.current !== status.marketEpoch) {
+                        resetMarketViews();
+                        setRepoStats({});
+                        setRepoMedia({});
+                        setMediaFailures([]);
+                        setSkillMetricNote(null);
+                        setSkillBatch(null);
+                        setUpdateChecks(previous => ({ ...previous, skill: null }));
+                        setStatsBusy(false);
+                        setStarNote("");
+                        statsBatch.current++;
+                        statsRequests.current.clear();
+                        mediaRequests.current.clear();
+                        metricRefreshStamp.current.clear();
+                    }
+                    sessionEpoch.current = status.marketEpoch;
+                    setHostStatus(status);
 					setStatusError("");
 				} catch (err) {
 					const text = String(err.message || err);
@@ -6819,7 +6838,7 @@ let marketSession = {};
                 if (!wanted.length) { setStarNote(""); return; }
                 const batch = ++statsBatch.current;
                 const revisions = new Map(wanted.map(key => {
-                    const id = (statsRequests.current.get(key) ?? 0) + 1;
+                    const id = Symbol(key);
                     statsRequests.current.set(key, id); return [key, id];
                 }));
                 setStatsBusy(true);
@@ -6874,12 +6893,12 @@ let marketSession = {};
             async function enrichMedia(items, refresh = false) {
                 const repos = [...new Set(items.map(repoKeyOf).filter(Boolean))].filter(key => refresh || !repoMedia[key]);
                 const revisions = new Map(repos.map(key => {
-                    const id = (mediaRequests.current.get(key) ?? 0) + 1;
+                    const id = Symbol(key);
                     mediaRequests.current.set(key, id); return [key, id];
                 }));
                 for (let offset = 0; offset < repos.length; offset += 24) {
                     const chunk = repos.slice(offset, offset + 24);
-                    const current = key => mediaRequests.current.get(key) === revisions.get(key);
+                    const current = key => revisions.has(key) && mediaRequests.current.get(key) === revisions.get(key);
                     try {
                         const body = await api("/repo-media", { method: "POST", timeoutMs: 120000, body: JSON.stringify({ repos: chunk, refresh }) });
                         if (!body?.media || typeof body.media !== "object") throw new Error("配图响应格式无效");
@@ -7059,14 +7078,32 @@ let marketSession = {};
 				if (askedTab === "calls" || askedTab === "market" || askedTab === "registry" || askedTab === "skillmarket") setTab(askedTab);
 			}, []);
 
-			useEffect(() => {
-                if (tab === "market" && !marketBusy && (!market || market.firstScreen || market.revalidate || market.expiresAt <= Date.now())) {
+			function resetMarketViews() {
+                marketSession = {};
+                session.current = null;
+                marketRequest.current.id++;
+                skillMarketRequest.current.id++;
+                setMarketBusy(false);
+                setSkillMarketBusy(false);
+                setMarketError("");
+                setSkillMarketError("");
+                setMarket(null);
+                setSkillMarket(null);
+                setDetail(null);
+                scrollPositions.current.clear();
+            }
+
+            const censusStamp = hostStatus?.census?.stamp;
+            const directoryChanged = Boolean(market && market.githubStamp && censusStamp && market.githubStamp !== censusStamp &&
+                ["", "github-mcp", "census"].includes(marketSource));
+            useEffect(() => {
+                if (tab === "market" && !marketBusy && (!market || directoryChanged || market.firstScreen || market.revalidate || market.expiresAt <= Date.now())) {
                     void loadMarket({ keepPage: true, background: Boolean(market) });
                 }
                 if (tab === "skillmarket" && space === "skill" && !skillMarketBusy && (!skillMarket || skillMarket.revalidate || skillMarket.expiresAt <= Date.now())) {
                     void loadSkillMarket({ background: Boolean(skillMarket) });
                 }
-            }, [tab, space]);
+            }, [tab, space, hostStatus?.marketEpoch, censusStamp]);
 
             async function run(fn, okMessage) {
 				if (actionRef.current) return;
@@ -8161,17 +8198,7 @@ let marketSession = {};
                 ]),
                 createElement(UpdateCheckStatus, { key: "resource-check-"+space, onRetry:()=>checkUpdateScope(space), scope: space, state: updateChecks[space], onChange: openSkillChanges }),
                 storageOpen ? createElement(StorageDialog, { key: "storage", onClose: () => setStorageOpen(false), onClearMarkets: () => {
-                    marketSession = {};
-                    marketRequest.current.id++;
-                    skillMarketRequest.current.id++;
-                    setMarketBusy(false);
-                    setSkillMarketBusy(false);
-                    setMarketError("");
-                    setSkillMarketError("");
-                    setMarket(null);
-                    setSkillMarket(null);
-                    setDetail(null);
-                    scrollPositions.current.clear();
+                    resetMarketViews();
                     if (tab === "market" || tab === "skillmarket") setTab(space === "mcp" ? "registry" : "skillregistry");
                 } }) : null,
                 skillBatch ? createElement(SkillBatchDialog, { key: "skill-batch", batch: skillBatch, onClose: () => setSkillBatch(null),

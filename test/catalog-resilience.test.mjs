@@ -5,7 +5,8 @@ import { once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createMarketCache, CATALOG_TTL } from '../lib/market-cache.js';
+import { createSkillMarket } from '../lib/skill-market.js';
+import { createMarketCache, CATALOG_TTL, githubAccountScope } from '../lib/market-cache.js';
 import { createCatalogCache } from '../lib/catalog-cache.js';
 import { browseCatalog, fetchJson } from '../lib/catalog.js';
 import { crawlGithubRepos, indexDocumentOf, mergeIndexRows, needsGithubCrawl, readIndexDocument, resumeGithubWalk } from '../lib/github-index.js';
@@ -172,4 +173,85 @@ test('清除后旧请求不能重新写入缓存，损坏的快照有明确诊�
   await disk.write(disk.generation, data);
   assert.equal(disk.error, '');
   assert.deepEqual((await disk.read()).page, data.page);
+});
+
+test('手动刷新完成后，先发后至的目录响应不能覆盖条目与 HTTP 验证器', async t => {
+  const cache = createCatalogCache();
+  const source = 'custom:ordering';
+  let first;
+  const service = createServer((req, res) => {
+    const send = name => {
+      res.setHeader('etag', '"' + name + '"');
+      res.end(JSON.stringify([{ name }]));
+    };
+    if (!first) first = () => send('older');
+    else send('newer');
+  });
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const url = 'http://127.0.0.1:' + service.address().port + '/catalog';
+  const options = { source, cache, customSources: [{ id: source, url }] };
+  const arrived = once(service, 'request');
+  const delayed = browseCatalog(options);
+  await arrived;
+  const fresh = await browseCatalog({ ...options, force: true });
+  first();
+  assert.equal(fresh.items[0].title, 'newer');
+  assert.equal((await delayed).items[0].title, 'newer');
+  const latest = await browseCatalog(options);
+  assert.equal(latest.sources[source].cached, true);
+  assert.equal(latest.items[0].title, 'newer');
+  assert.equal(cache.etagFor(url), '"newer"');
+  assert.equal(cache.rememberedBody(url)[0].name, 'newer');
+});
+
+test('同一账号权限顺序不影响缓存，切换账号后拒绝在途的 Skill 响应', async t => {
+  const identity = (login, scopes) => githubAccountScope({ inUse: true, login, scopes });
+  let account = identity('Reader', ['repo', 'read:user']);
+  assert.equal(account, identity('reader', ['read:user', 'repo']));
+  assert.notEqual(account, identity('reader', ['read:user']));
+  assert.equal(identity('', []), null);
+  assert.equal(githubAccountScope({ inUse: false }), 'anonymous');
+
+  const replies = [];
+  const service = createServer((req, res) => {
+    replies.push(name => res.end(JSON.stringify({ items: [{
+      path: name + '/SKILL.md', repository: { full_name: 'catalog/' + name, name },
+    }] })));
+  });
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const base = 'http://127.0.0.1:' + service.address().port;
+  const market = createSkillMarket({
+    metricsAuthKey: () => account, isGithubAuthenticated: () => true,
+    fetchImpl: (url, init) => fetch(base + new URL(url).pathname, init),
+  });
+  const read = refresh => market.list({ source: 'github', limit: 60, refresh });
+  let arrived = once(service, 'request');
+  const old = read(false);
+  await arrived;
+  account = identity('new-reader', ['repo', 'read:user']);
+  arrived = once(service, 'request');
+  const active = read(false);
+  await arrived;
+  replies[1]('current');
+  await active;
+  replies[0]('previous');
+  await assert.rejects(old, { status: 409 });
+  assert.deepEqual(market.samples()[0][1].items.map(row => row.name), ['current']);
+
+  arrived = once(service, 'request');
+  const manual = read(true);
+  await arrived;
+  const concurrent = read(false);
+  replies[2]('latest');
+  for (const result of await Promise.all([manual, concurrent])) {
+    assert.ok(result.items.some(item => item.name === 'latest'));
+    assert.ok(!result.items.some(item => item.name === 'previous'));
+  }
+  assert.equal(replies.length, 3);
+  account = identity('Reader', ['repo', 'read:user']);
+  assert.deepEqual(market.samples(), []);
 });
