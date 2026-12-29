@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.7.2") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "af35285af1fdce499e2bf966ef6b1684418213328a04437a9fc3d1cac1b53bce") throw new Error("client/client.js does not match the host");
+    if (digest !== "6e75161d424fcf3e6fa6216049e8ea0e26d42cd2b437d878cd94e814adc34d4d") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.7.2: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
