@@ -8,7 +8,7 @@ import { readFileSync as readReleaseFile } from "node:fs";
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
     if (manifest.version !== "1.6.2") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "df6f6bab92949ac90e379762806d5335549ac3a601eb01f3579c769da49c6316") throw new Error("client/client.js does not match the host");
+    if (digest !== "1891ea7a7f8844cf6464d71a050313a585e9890c51d5b0b55e546be2de26cdc9") throw new Error("client/client.js does not match the host");
   } catch (cause) {
     throw new Error("dsh-overall-mcp 1.6.2: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
@@ -651,6 +651,15 @@ function createMarketCache(dir, kind, emit2) {
             };
           }
           const snapshot = validate(kind, parsed);
+          if (kind === "skill") {
+            const samples = new Map(snapshot.entries);
+            for (const source of snapshot.page.sources) {
+              const sample = samples.get(source?.id);
+              if (!sample || !source.error || !source.stale || sample.error || source.cachedAt !== sample.at) continue;
+              sample.error = source.error;
+              sample.failedAt = source.failedAt ?? snapshot.at;
+            }
+          }
           emit2({ kind: "market-cache", market: kind, action: "read", atMs: snapshot.at });
           return snapshot;
         } catch (cause) {
@@ -3380,28 +3389,25 @@ function catalogSourceQuery(id, query, githubIndex) {
   if (id === "github-mcp" && githubIndex?.rows?.length) return query;
   return "";
 }
-async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 100, source = "", customSources = [], cache, force = false, preferCache = false, ...opts } = {}) {
+async function browseCatalog({ reads, previewIds, query = "", limit = 400, perSource = 100, source = "", customSources = [], cache, force = false, preferCache = false, ...opts } = {}) {
   const censusView = source === CENSUS_SOURCE;
   const ids = source ? [censusView ? "github-mcp" : source] : [...CATALOG_SOURCES, ...(customSources ?? []).map((s) => s.id)];
   const preview = preferCache && !query && !force && !censusView && ids.some((id) => cache?.sourceResult(id + "||" + perSource, { fresh: false }));
   const firstScreen = preview && !source && Array.isArray(previewIds) && ids.reduce((n, id) => n + (cache.sourceResult(id + "||" + perSource, { fresh: false })?.items.length ?? 0), 0) > 800;
   const priority = new Set(firstScreen ? previewIds : []);
-  let revalidate = false;
-  const settled = await Promise.allSettled(ids.map(async (id) => {
+  const readSource = async (id) => {
     const sourceQuery = catalogSourceQuery(id, query, opts.githubIndex);
     const key = `${id}|${sourceQuery}|${perSource}${censusView ? "|census" : ""}`;
     const active2 = !force && cache?.pendingSource?.(key);
     if (active2 && (!preferCache || censusView)) return active2;
     const hit = force ? void 0 : cache?.sourceResult(key);
     if (hit) {
-      if (active2) revalidate = true;
-      return { ...hit, cached: true, stale: false, notModified: 0 };
+      return { ...hit, cached: true, stale: false, notModified: 0, revalidate: Boolean(active2) };
     }
     if (active2 || preview && !(id === "github-mcp" && opts.githubIndex?.rows?.length)) {
       const old = cache.sourceResult(key, { fresh: false });
       if (!old && !preview) return active2;
-      revalidate = true;
-      return { ...old, items: old?.items ?? [], at: old?.at ?? Date.now(), cached: Boolean(old), stale: true, notModified: 0 };
+      return { ...old, revalidate: true, items: old?.items ?? [], at: old?.at ?? Date.now(), cached: Boolean(old), stale: true, notModified: 0 };
     }
     const load = async (transport) => {
       const before = cache?.stats().notModified ?? 0;
@@ -3440,6 +3446,11 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
     if (result.superseded) emit({ kind: "source", source: id, action: "superseded", error: result.supersededError });
     if (cache && !cache.loadSource && !result.cached && !result.transient) cache.storeSourceResult(key, result);
     return result;
+  };
+  const settled = await Promise.allSettled(ids.map((id) => {
+    if (!reads || id === "github-mcp") return readSource(id);
+    if (!reads.has(id)) reads.set(id, readSource(id));
+    return reads.get(id);
   }));
   const errors = [];
   const counts = {};
@@ -3530,7 +3541,7 @@ async function browseCatalog({ previewIds, query = "", limit = 400, perSource = 
   return {
     ...settled.some((row) => row.value?.superseded) ? { superseded: true } : {},
     ...firstScreen ? { firstScreen } : {},
-    ...revalidate ? { revalidate } : {},
+    ...settled.some((row) => row.value?.revalidate) ? { revalidate: true } : {},
     items,
     errors,
     counts,
@@ -8104,6 +8115,7 @@ var OFFICIAL_TTL_MS = 10 * 60 * 1e3;
 var SKILLHUB_BASE = "https://api.skillhub.cn";
 var SKILLHUB_TTL_MS = 10 * 60 * 1e3;
 var GITHUB_TTL_MS = 60 * 1e3;
+var SKILL_RETRY_MS = 6e4;
 var REQUEST_TIMEOUT_MS = 2e4;
 var MAX_INSTALL_BYTES = 64 * 1024 * 1024;
 var installing = /* @__PURE__ */ new Set();
@@ -8765,7 +8777,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
   }
   function samples() {
     syncIdentity();
-    return SKILL_MARKET_SOURCES.map((id) => [id, sample(state, id, "", 60)]).filter(([, row]) => row).map(([id, { items, at, limit, total }]) => [id, { items, at, limit, total }]);
+    return SKILL_MARKET_SOURCES.map((id) => [id, sample(state, id, "", 60)]).filter(([, row]) => row).map(([id, { items, at, limit, total, error, failedAt }]) => [id, { items, at, limit, total, ...error ? { error, failedAt } : {} }]);
   }
   function restoreSamples(entries) {
     syncIdentity();
@@ -8915,10 +8927,14 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
         return requestListing(target, id, query, limit, false);
       });
     }
+    const held = sample(target, id, query, limit);
+    if (!refresh && held?.error && nowMs() < held.failedAt + SKILL_RETRY_MS) {
+      return Promise.resolve({ result: held, error: held.error, failedAt: held.failedAt });
+    }
     const isolated = { ...target, github: new Map(target.github) };
     const ticket = { limit };
     listingRequests.set(key, ticket);
-    ticket.result = loaders[id]({ refresh, query, limit, state: isolated }).then((result) => {
+    ticket.result = loaders[id]({ refresh: refresh || Boolean(held?.error), query, limit, state: isolated }).then((result) => {
       syncIdentity();
       if (listingRequests.get(key) !== ticket) throw changedListing();
       if (id === "github") {
@@ -8932,7 +8948,13 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
     }, (error) => {
       syncIdentity();
       if (listingRequests.get(key) !== ticket) throw changedListing();
-      return { result: sample(target, id, query, limit), error: clip2(error.message, 240) };
+      const failure = { error: clip2(error.message, 240), failedAt: nowMs() };
+      const previous = sample(target, id, query, limit);
+      if (!previous) return { result: null, ...failure };
+      const stale = { ...previous, ...failure };
+      if (id === "github") target.github.set(key, stale);
+      else target[id] = stale;
+      return { result: stale, ...failure };
     }).finally(() => {
       if (listingRequests.get(key) === ticket) listingRequests.delete(key);
     });
@@ -8950,7 +8972,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
       if (!SKILL_MARKET_SOURCES.includes(id)) {
         return { source: { id, label: id, count: 0, error: "unknown source" }, rows: [] };
       }
-      const { result, error } = await requestListing(target, id, query, size, refresh);
+      const { result, error, failedAt } = await requestListing(target, id, query, size, refresh);
       const items2 = result?.items ?? [];
       const rows = (id === "official" ? filterByQuery(items2, query) : items2).slice(0, size);
       return { rows, source: {
@@ -8960,7 +8982,7 @@ function createSkillMarket({ token, metricsAuthKey = () => token ?? "", isGithub
         total: result?.total,
         cachedAt: result?.at,
         error,
-        ...error ? { stale: Boolean(result) } : {}
+        ...error ? { stale: Boolean(result), failedAt } : {}
       } };
     }));
     syncIdentity();
@@ -11103,7 +11125,6 @@ async function apply(ctx) {
     if (initial) return;
     marketEpoch = randomUUID8();
     resetListings();
-    marketIndex.clear();
     skillPlans.clear();
     repoStatsCache.clear();
     repoStatsRevision.clear();
@@ -11741,7 +11762,11 @@ async function apply(ctx) {
   let directoryTotal;
   let marketInstance = null;
   const marketIndex = /* @__PURE__ */ new Map();
-  function rememberMarketItems(items) {
+  function assertSkillCache(revision) {
+    if (revision !== skillDisk.generation) throw Object.assign(new Error("\u6280\u80FD\u5E02\u573A\u7F13\u5B58\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6"), { status: 409 });
+  }
+  function rememberMarketItems(items, revision) {
+    assertSkillCache(revision);
     const now = Date.now();
     for (const [id, entry] of marketIndex) {
       if (now - entry.at <= MARKET_ITEM_TTL_MS) break;
@@ -11777,7 +11802,7 @@ async function apply(ctx) {
     return marketInstance;
   }
   const skillIndexFile = path14.join(dir, SKILL_INDEX_FILE);
-  const skillQueries = /* @__PURE__ */ new WeakMap();
+  let skillQueries = /* @__PURE__ */ new WeakMap();
   const countsCache = /* @__PURE__ */ new WeakMap();
   let indexPending = null;
   let skillIndexDoc = null;
@@ -11983,6 +12008,23 @@ async function apply(ctx) {
     return skillWalk;
   }
   let skillHomeRevision = 0;
+  function skillSnapshotData(home2, result, saved, stamp2, account) {
+    if (!home2 && saved?.stamp !== stamp2) return null;
+    const entries = marketFor().samples().map(([id, sample]) => [id, sample.error ? { ...sample, error: redactSecrets(sample.error) } : sample]);
+    if (!home2) {
+      const previous = new Map(saved.entries);
+      const changed = entries.some(([id, row]) => {
+        const old = previous.get(id);
+        return row.at !== old?.at || row.failedAt !== old?.failedAt || row.error !== old?.error;
+      });
+      return changed ? { stamp: stamp2, account, entries, page: saved.page, rebuild: true } : null;
+    }
+    if (!result.items.length) return null;
+    const { items, recommendationCandidates, paging, index, recommendationsSupported } = result;
+    const sources = result.sources.map((row) => row.error ? { ...row, error: redactSecrets(row.error) } : row);
+    const page = { items, recommendationCandidates, sources, paging, index, recommendationsSupported };
+    return { stamp: stamp2, account, entries, page };
+  }
   async function skillMarketPayload(options) {
     const { source, query, category, sort, offset, limit, refresh, preferCache } = options;
     const home2 = source === "all" && !query && category === "all" && sort === "default" && !offset && limit === 20;
@@ -12001,7 +12043,7 @@ async function apply(ctx) {
         if (!current()) throw Object.assign(new Error("\u5E02\u573A\u7F13\u5B58\u6216\u8D26\u53F7\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6"), { status: 409 });
       };
       assertCurrent();
-      const hit = home2 && preferCache && !refresh && saved?.stamp === stamp2;
+      const hit = home2 && preferCache && !refresh && saved?.stamp === stamp2 && !saved.rebuild;
       let result;
       if (hit) {
         const { page } = saved;
@@ -12018,22 +12060,20 @@ async function apply(ctx) {
       } else {
         result = await fetchSkillMarket(options, saved, assertCurrent);
         assertCurrent();
-        if (home2 && current() && result.items.length && stamp2 === await indexFileStamp(skillIndexFile)) {
-          const { items, recommendationCandidates, paging, index, recommendationsSupported } = result;
-          const sources = result.sources.map((row) => row.error ? { ...row, error: redactSecrets(row.error) } : row);
-          const page = { items, recommendationCandidates, sources, paging, index, recommendationsSupported };
+        const data = skillSnapshotData(home2, result, saved, stamp2, account);
+        if (data && stamp2 === await indexFileStamp(skillIndexFile) && order === skillHomeRevision && (home2 || pending === skillMarketSnapshot)) {
           assertCurrent();
-          const stored = await skillDisk.write(revision, { stamp: stamp2, entries: marketFor().samples(), page, account });
-          if (stored && current()) skillMarketSnapshot = Promise.resolve(stored);
+          const stored = await skillDisk.write(revision, data);
+          if (stored && current() && order === skillHomeRevision) skillMarketSnapshot = Promise.resolve(stored);
         }
       }
       assertCurrent();
-      rememberMarketItems([...result.recommendationCandidates, ...result.items]);
+      rememberMarketItems([...result.recommendationCandidates, ...result.items], revision);
       const ttl = result.index ? OFFICIAL_TTL_MS : GITHUB_TTL_MS;
       const failed = result.sources.filter((row) => row.error);
       const times = result.sources.map((row) => row.cachedAt).filter(Number.isFinite);
       const expires = Math.min(...times, hit ? saved.at : Date.now()) + ttl;
-      const retry = failed.length ? (hit ? saved.at : Date.now()) + 6e4 : expires;
+      const retry = failed.length ? Math.min(...failed.map((row) => row.failedAt ?? (hit ? saved.at : Date.now()))) + SKILL_RETRY_MS : expires;
       emit({
         kind: "skill-browse",
         source,
@@ -12155,13 +12195,14 @@ async function apply(ctx) {
     return item?.source === "github" && item.install?.kind === "github-dir" && item.install.dir === "" && item.id === "github:" + item.install.repo;
   }
   async function listRepositorySkills(id) {
+    const revision = skillDisk.generation;
     await refreshGithubAuth();
     const epoch = marketEpoch;
     const item = marketIndex.get(id)?.item;
     if (!isGithubCollection(item)) throw Object.assign(new Error("\u8BF7\u5237\u65B0\u5E02\u573A\u540E\u91CD\u65B0\u9009\u62E9 GitHub \u4ED3\u5E93"), { status: 409 });
     const result = await marketFor().repositorySkills(item);
     assertMarketEpoch(epoch);
-    rememberMarketItems(result.items);
+    rememberMarketItems(result.items, revision);
     emit({ kind: "skill-repository", target: result.repo, commit: result.commit, count: result.items.length });
     return result;
   }
@@ -12169,9 +12210,10 @@ async function apply(ctx) {
     if (/^(github|official):/.test(id)) await refreshGithubAuth();
     let item = featuredGithubSkill(id) ?? marketIndex.get(id)?.item;
     if (!item) {
+      const revision = skillDisk.generation;
       const index = await skillIndexPayload();
       item = index?.rows?.find((row) => row.id === id);
-      if (item) rememberMarketItems([item]);
+      if (item) rememberMarketItems([item], revision);
     }
     if (!item) return { ok: false, status: 404, error: "unknown skill id, list the market first" };
     if (isGithubCollection(item)) return { ok: false, status: 409, error: "\u8BF7\u5148\u67E5\u770B\u4ED3\u5E93\u4E2D\u7684\u6280\u80FD\u76EE\u5F55" };
@@ -13000,6 +13042,9 @@ async function apply(ctx) {
     directoryTotal = void 0;
     emit({ kind: "market-cache", market: "mcp", action: "invalidate", source: "github-mcp" });
   }
+  function indexChangedError() {
+    return Object.assign(new Error("\u8BFB\u53D6\u671F\u95F4 GitHub \u7D22\u5F15\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5"), { status: 409, code: "MCP_INDEX_CHANGED" });
+  }
   async function readGithubIndex() {
     if (githubCrawl && githubIndexLoaded) return githubIndexDoc;
     const stamp2 = await indexFileStamp(githubIndexFile);
@@ -13007,7 +13052,7 @@ async function apply(ctx) {
     const { doc, damaged, excluded } = await readIndexDocument(githubIndexFile, (file, enc) => fs10.readFile(file, enc));
     if (excluded) emit({ kind: "census", action: "exclude-unverified", excluded, reason: doc.partial });
     if (stamp2 !== await indexFileStamp(githubIndexFile)) {
-      throw Object.assign(new Error("\u8BFB\u53D6\u671F\u95F4 GitHub \u7D22\u5F15\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u8BD5"), { status: 409 });
+      throw indexChangedError();
     }
     if (githubIndexLoaded && githubIndexStamp !== stamp2 || directoryGithubStamp !== void 0 && directoryGithubStamp !== stamp2) invalidateGithubDirectory();
     githubIndexStamp = stamp2;
@@ -13018,7 +13063,11 @@ async function apply(ctx) {
     return githubIndexDoc;
   }
   async function githubIndexPayload() {
-    const doc = await readGithubIndex();
+    await readGithubIndex();
+    return currentGithubIndex();
+  }
+  function currentGithubIndex() {
+    const doc = githubIndexDoc;
     if (!doc?.rows?.length) return null;
     return { ...doc, ...indexFreshness(doc, { ttlMs: INDEX_TTL_MS }) };
   }
@@ -13579,23 +13628,50 @@ async function apply(ctx) {
       errors: { registry: registryLoadError, sources: sourcesLoadError }
     };
   }
-  async function doBrowse(options = {}) {
+  async function doBrowse(options = {}, mode = "catalog") {
     await initialAuth;
-    return catalogDisk.once(JSON.stringify(options), (revision) => readDirectory(options, revision));
+    return catalogDisk.once(JSON.stringify([mode, options]), async (revision) => {
+      const epoch = marketEpoch;
+      const reads = /* @__PURE__ */ new Map();
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await readDirectory(options, { revision, reads, mode, attempt });
+        } catch (error) {
+          if (error.code !== "MCP_INDEX_CHANGED") throw error;
+          assertMarketEpoch(epoch);
+          if (revision !== catalogDisk.generation) throw error;
+          emit({
+            kind: "market-cache",
+            market: "mcp",
+            action: attempt ? "index-conflict" : "index-retry",
+            source: options.source || "all",
+            reason: error.message
+          });
+          if (attempt) throw error;
+        }
+      }
+    });
   }
-  async function readDirectory({ previewIds, query = "", limit = 120, source = "", refresh = false, preferCache = false }, revision) {
+  async function readDirectory({ previewIds, query = "", limit = 120, source = "", refresh = false, preferCache = false }, { revision, reads, mode, attempt }) {
     const cache = catalogCache;
     const epoch = marketEpoch;
     const startedAt = Date.now();
     await (catalogRestore ??= restoreDirectory(cache));
     const q = typeof query === "string" ? query.slice(0, CATALOG_QUERY_MAX) : "";
-    const githubIndex = await githubIndexPayload();
+    await readGithubIndex();
+    const githubIndex = currentGithubIndex();
     const stamp2 = githubIndexStamp;
+    const usesGithub = !source || source === "github-mcp" || source === CENSUS_SOURCE;
+    const assertCurrent = () => {
+      assertMarketEpoch(epoch);
+      if (revision !== catalogDisk.generation) throw Object.assign(new Error("\u76EE\u5F55\u7F13\u5B58\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6"), { status: 409 });
+      if (usesGithub && stamp2 !== githubIndexStamp) throw indexChangedError();
+    };
     const censusView = source === CENSUS_SOURCE;
-    const walk = !githubIndexDoc?.paused && (!source || source === "github-mcp") ? maybeCrawlGithubIndex({ force: refresh }) : null;
+    const walk = mode === "catalog" && !githubIndexDoc?.paused && (!source || source === "github-mcp") ? maybeCrawlGithubIndex({ force: refresh && attempt === 0 }) : null;
     const githubWalk = !githubIndex && (censusView || walk) ? githubWalkProgress ?? (censusView ? null : { requests: 0, rows: 0 }) : null;
-    const evidence = await evidenceById();
-    if (stamp2 !== githubIndexStamp) throw Object.assign(new Error("GitHub \u7D22\u5F15\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u8BD5"), { status: 409 });
+    const evidence = mode === "search" ? null : await evidenceById();
+    assertCurrent();
     const result = await browseCatalog({
       query: q,
       limit,
@@ -13606,9 +13682,12 @@ async function apply(ctx) {
       preferCache,
       previewIds,
       githubIndex,
-      githubWalk
+      githubWalk,
+      reads
     });
-    assertMarketEpoch(epoch);
+    if (usesGithub) await readGithubIndex();
+    assertCurrent();
+    if (mode === "search") return result;
     const directoryChanged = Object.entries(result.sources).some(([id, row]) => !catalogSourceQuery(id, q, githubIndex) && (row.error ? row.stale : !row.cached));
     const totalChanged = !source && !q && directoryTotal !== result.total;
     if (!censusView && !result.firstScreen && !result.revalidate && !result.superseded && (directoryChanged || totalChanged) && stamp2 === githubIndexStamp && revision === catalogDisk.generation) {
@@ -13651,7 +13730,8 @@ async function apply(ctx) {
     }
     const census = githubCrawl ? await censusState() : null;
     const { servers } = await serversPayload();
-    assertMarketEpoch(epoch);
+    if (usesGithub) await readGithubIndex();
+    assertCurrent();
     return {
       marketEpoch,
       // Evidence first: `annotateItem` derives `installable` from the row's
@@ -13733,14 +13813,19 @@ async function apply(ctx) {
     directoryGithubStamp = void 0;
     directoryTotal = void 0;
     skillMarketSnapshot = null;
+    const marketItems = marketIndex.size;
+    marketIndex.clear();
+    skillQueries = /* @__PURE__ */ new WeakMap();
     marketInstance?.clearCache();
+    emit({ kind: "market-cache", action: "reset", marketItems });
     catalogDisk.reset();
     skillDisk.reset();
   }
   function cacheSummary() {
     const { urls, sources, bytesHeld } = catalogCache.stats();
     return {
-      entries: urls + sources + repoStatsCache.size + repoMediaCache.size + (marketInstance?.cacheSize() ?? 0) + Number(Boolean(skillsCache)),
+      marketItems: marketIndex.size,
+      entries: urls + sources + marketIndex.size + repoStatsCache.size + repoMediaCache.size + (marketInstance?.cacheSize() ?? 0) + Number(Boolean(skillsCache)),
       bytesHeld,
       indexRows: skillIndexDoc?.rows.length ?? 0
     };
@@ -13909,13 +13994,7 @@ async function apply(ctx) {
       },
       output: jsonOut,
       async execute({ query }) {
-        return await browseCatalog({
-          query,
-          limit: 50,
-          customSources,
-          cache: catalogCache,
-          githubIndex: await githubIndexPayload()
-        });
+        return await doBrowse({ query, limit: 50 }, "search");
       }
     }),
     defineTool({
@@ -14337,6 +14416,7 @@ async function apply(ctx) {
         const body = await readBody(req);
         if (!Array.isArray(body.ids) || body.ids.length > 200 || body.ids.some((id) => typeof id !== "string" || id.length > 512)) return json({ error: "\u6280\u80FD\u7EDF\u8BA1\u8BF7\u6C42\u9700\u8981\u6709\u6548\u7684 id \u5217\u8868\uFF08\u6700\u591A200\u4E2A\uFF09" }, 400);
         const epoch = marketEpoch;
+        const revision = skillDisk.generation;
         const items = [...new Set(body.ids)].map((id) => {
           const item = marketIndex.get(id)?.item;
           if (!item) throw Object.assign(new Error("unknown skill id, list the market first"), { status: 404 });
@@ -14344,8 +14424,10 @@ async function apply(ctx) {
         });
         if (items.some((item) => item.source === "github" && !item.collection)) await refreshGithubAuth();
         assertMarketEpoch(epoch);
+        assertSkillCache(revision);
         const result = await marketFor().metrics({ items, refresh: body.refresh === true });
         assertMarketEpoch(epoch);
+        assertSkillCache(revision);
         if (result.errors.length) log?.warn?.(`overall-mcp: skill statistics refresh incomplete: ${result.errors.map((row) => `${row.id}: ${row.message}`).join("; ")}`);
         emit({ kind: "skill-metrics", requested: result.requested, updated: result.updated, errors: result.errors.length });
         return json(result);

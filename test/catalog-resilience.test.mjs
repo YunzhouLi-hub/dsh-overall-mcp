@@ -554,3 +554,47 @@ test('旧 Skill 快照保留原账号和样本时间，拒绝来源与 ID 不一
   assert.deepEqual(saved.page.items, [item]);
   assert.deepEqual(saved.page.recommendationCandidates, [item]);
 });
+
+test('Skill 刷新失败后保留样本和错误，重启及普通读取不推迟重试，成功后清除错误', async t => {
+  let available = false;
+  let requests = 0;
+  const service = createServer((req, res) => {
+    requests++;
+    if (!available) return res.writeHead(503).end('offline');
+    if (req.url.endsWith('SKILL.md')) return res.end('---\nname: recovered\n---\n');
+    res.end(JSON.stringify([{ type: 'dir', name: 'recovered' }]));
+  });
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const origin = 'http://127.0.0.1:' + service.address().port;
+  const open = () => createSkillMarket({ fetchImpl: (url, init) => fetch(origin + new URL(url).pathname, init) });
+  const source = 'official';
+  const at = Date.now() - 5000;
+  const market = open();
+  const item = { id: 'official:old', source, name: 'old', title: 'old' };
+  market.restoreSamples([[source, { at, items: [item] }]]);
+  const failed = (await market.list({ source, refresh: true })).sources[0];
+  assert.ok(failed.stale && /503/.test(failed.error));
+  assert.equal(failed.cachedAt, at);
+  const read = await market.list({ source, query: 'old' });
+  assert.deepEqual(read.items, [item]);
+  assert.deepEqual(read.sources[0], failed);
+  assert.ok(Number.isSafeInteger(failed.failedAt));
+  const restarted = open();
+  restarted.restoreSamples(JSON.parse(JSON.stringify(market.samples())));
+  assert.deepEqual((await restarted.list({ source })).sources[0], failed);
+  assert.equal(requests, 1);
+  available = true;
+  const restored = await restarted.list({ source, refresh: true });
+  assert.equal(restored.items[0].id, 'official:recovered');
+  assert.equal(restored.sources[0].error, null);
+  assert.equal(restarted.samples()[0][1].failedAt, undefined);
+  const elapsed = open();
+  const expired = market.samples();
+  expired[0][1].at = Date.now() - 120000;
+  expired[0][1].failedAt = Date.now() - 61000;
+  elapsed.restoreSamples(expired);
+  assert.equal((await elapsed.list({ source })).items[0].id, 'official:recovered');
+  assert.equal(requests, 5);
+});

@@ -7,7 +7,7 @@ import { storeGhCache } from '../lib/github-auth.js';
 import { readSkills, SKILL_ICON_METADATA } from '../lib/skills.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { access, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -418,7 +418,83 @@ async function verifyLegacyMarketCache() {
   console.log('PASS 离线迁移保留 ClawHub，MCP 首屏、完整目录及重启后的磁盘总数均为 ' + total);
 }
 
+async function verifyMarketConsistency() {
+  const home = path.join(root, 'market-consistency');
+  const dir = path.join(home, 'overall-mcp');
+  await mkdir(dir, { recursive: true });
+  await install(home, newPackage);
+  const save = (name, doc) => writeFile(path.join(dir, name), JSON.stringify(doc));
+  const post = body => ({ method: 'POST', body, timeout: 40000 });
+  const census = size => save('github-index.json', { at: new Date().toISOString(), complete: true, paused: true,
+    rows: Array.from({ length: size }, (_, i) => ({
+      id: 'github:test/repo-' + i, source: 'github-mcp', visibility: 'public', title: 'sample-' + i,
+    })) });
+  await census(12);
+  await save('skills-index.json', { at: new Date().toISOString(), complete: true,
+    rows: [{ id: 'clawhub:indexed', source: 'clawhub', name: 'indexed', title: 'indexed' }] });
+  const info = await stat(path.join(dir, 'skills-index.json'));
+  const stamp = [info.ino, info.ctimeMs, info.mtimeMs, info.size].join(':');
+  const at = Date.now();
+  const item = { id: 'official:offline', source: 'official', title: 'offline', name: 'offline' };
+  await save('market-skill.json', { version: 2, kind: 'skill', account: 'anonymous', stamp, at,
+    entries: [['official', { at, items: [item], total: 1 }]],
+    page: { items: [item], recommendationCandidates: [], sources: [{ id: 'official', cachedAt: at }],
+      index: null, paging: { offset: 0, limit: 20, matched: 1 } } });
+  const check = async (get, body) => {
+    const result = await json(get, 'skills/market', post(body));
+    const row = result.sources.find(entry => entry.id === 'official');
+    assert.ok(row.stale && row.error, JSON.stringify(row));
+    assert.equal(row.cachedAt, at);
+    assert.equal(result.expiresAt, row.failedAt + 60000);
+    return result.expiresAt;
+  };
+  let retry;
+  await withWeb(home, async get => {
+    const status = async () => (await json(get, 'status?view=panel')).census;
+    const initial = await status();
+    assert.equal(initial.rows, 12);
+    const reading = json(get, 'catalog', post({ limit: 10000 }));
+    await delay(100);
+    await census(35);
+    const next = await status();
+    const result = await reading;
+    assert.notEqual(initial.stamp, next.stamp);
+    assert.equal(result.sources['github-mcp'].items, 35);
+    assert.equal(result.githubStamp, next.stamp);
+    assert.equal((await json(get, 'catalog', post({ source: 'github-mcp' }))).items.length, 35);
+    console.log('PASS MCP 目录读取期间替换索引，当前响应和下一次读取均为 35 条');
+    retry = await check(get, { source: 'official', refresh: true });
+  }, true);
+  await withWeb(home, async get => {
+    assert.equal(await check(get, { preferCache: true }), retry);
+    retry = await check(get, { refresh: true });
+    assert.equal(await check(get, { source: 'official', preferCache: true }), retry);
+    assert.equal(await check(get, { preferCache: false }), retry);
+  }, true);
+  await withWeb(home, async get => {
+    assert.equal(await check(get, { preferCache: true }), retry);
+    assert.equal(await check(get, { source: 'official' }), retry);
+    console.log('PASS 离线刷新失败后切换来源和重启保留原时间、失败原因及重试时间');
+    const metrics = async () => (await get('skills/market/metrics', post({ ids: [item.id] }))).status;
+    assert.equal(await metrics(), 200);
+    const before = await json(get, 'storage');
+    assert.ok(before.cache.marketItems > 0);
+    const released = await json(get, 'storage/cache', post({ confirm: true }));
+    assert.equal(released.cache.marketItems, 0);
+    assert.equal(await metrics(), 404);
+    assert.equal(await check(get, { source: 'official' }), retry);
+    assert.equal(await metrics(), 200);
+    const cleared = await json(get, 'storage/market-cache', post({ confirm: true }));
+    assert.equal(cleared.cache.marketItems, 0);
+    assert.equal(cleared.markets.skill.bytes + cleared.markets.mcp.bytes, 0);
+    assert.equal(await metrics(), 404);
+    assert.equal((await json(get, 'skills/market', post({ source: 'clawhub' }))).items[0].id, 'clawhub:indexed');
+    console.log('PASS 清除缓存后拒绝旧条目，仍可从保留的本地索引重新读取');
+  }, true);
+}
+
 if (nextVersion === sourceVersion) {
+  await verifyMarketConsistency();
   await verifyMarketChanges(fresh.home);
   await verifyLegacyMarketCache();
 }

@@ -4387,6 +4387,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     if (action === "cache") {
                         const result = await api("/storage/cache", { method: "POST", body: JSON.stringify({ confirm: true }) });
                         if (!result.cache || !result.before) throw new Error("宿主未返回缓存状态");
+                        onClearMarkets();
                         setReport({ ...report, cache: result.cache });
                         setNotice("已释放 " + result.before.entries + " 项缓存及 " + result.before.indexRows + " 行内存索引");
                         return;
@@ -4456,7 +4457,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     detail("memory-detail", "Skill 索引已加载 " + report.cache.indexRows + " 行。释放后按需重新加载，磁盘文件保留。"),
                     report.markets && createElement("div", { key: "markets", style: line }, [
                         createElement("strong", { key: "count" }, "市场缓存 · " + sum(Object.values(report.markets))),
-                        button("markets", "清除市场缓存", () => run("markets"), !Object.values(report.markets).some(row => row.bytes || row.error)),
+                        button("markets", "清除市场缓存", () => run("markets"), !report.cache.marketItems && !Object.values(report.markets).some(row => row.bytes || row.error)),
                     ]),
                     ...Object.entries(report.markets ?? {}).map(([key,row]) => detail("market-" + key,
                         (key === "mcp" ? "MCP" : "Skill") + " · " + (row.updatedAt ? byteText(row.bytes) + " · 更新于 " + new Date(row.updatedAt).toLocaleString() : "暂无缓存") + (row.error ? " · " + row.error : ""))),
@@ -6764,6 +6765,7 @@ let marketSession = {};
 			async function loadMarket(options = {}) {
                 const state = marketRequest.current;
                 const id = ++state.id;
+                const initialStamp = state.censusStamp;
                 if ((options.source ?? state.filters.source) !== state.filters.source ||
                     (options.query ?? state.filters.query) !== state.filters.query) setMarket(null);
                 const filters = state.filters = {
@@ -6789,6 +6791,10 @@ let marketSession = {};
                     if (id !== state.id) return;
                     if (!Array.isArray(body?.items)) throw new Error("连接器市场响应缺少 items 数组");
                     if (!acceptListing(body)) return;
+                    if (state.censusStamp && state.censusStamp !== initialStamp && body.githubStamp !== state.censusStamp &&
+                        ["", "github-mcp", "census"].includes(filters.source)) {
+                        return loadMarket({ keepPage: true, complete: true });
+                    }
                     const { servers: receivedServers, ...listing } = body;
                     setMarket({ ...listing, listingRevision: id, metricsRefresh: options.refresh === true });
                     if (body.census?.walking) setHostStatus(prev => ({ ...prev, census: body.census }));
@@ -7184,6 +7190,7 @@ let marketSession = {};
             const directoryChanged = Boolean(market && market.githubStamp && censusStamp && market.githubStamp !== censusStamp &&
                 ["", "github-mcp", "census"].includes(marketSource));
             useEffect(() => {
+                marketRequest.current.censusStamp = censusStamp;
                 if (verifiedTab !== tab) return;
                 if (tab === "market" && !marketBusy && (!market || directoryChanged || market.firstScreen || market.revalidate || market.expiresAt <= Date.now())) {
                     void loadMarket({ keepPage: true, background: Boolean(market) });
