@@ -7,7 +7,7 @@
 <p align="center">中文 | <a href="README.md">English</a></p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.6.2-4d6bfe" alt="version 1.6.2"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.7.0-4d6bfe" alt="version 1.7.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -38,6 +38,7 @@ MCP 与 Skill 市场支持卡片和列表两种布局。推荐区使用保存在
 
 ### 统计与排序
 
+- 打开 MCP 或 Skill 市场时，插件优先显示本地目录，数据过期后在后台刷新。刷新失败时可查看来源和原因，点击刷新可立即重试。
 - Star、下载量等数字会更新。浏览或翻页时测量当前页可获取的统计，成功缓存五分钟；点击刷新会绕过该缓存。
 - 上游限流、网络异常或统计字段缺失时，保留已有数字并显示失败提示和测量时间，不把旧数字当作刷新成功。
 - Skill 默认按热门排序，SkillHub 的下载量与 Star 按 **30%** 计入排名，展示数字仍为来源原值。未输入关键词且浏览全部来源时，SkillHub 从第 **21** 位起参与展示。其他来源不足 20 条时，可通过 SkillHub 来源筛选查看。使用关键词搜索时，所选来源的所有匹配结果都参与排序和分页。
@@ -109,6 +110,8 @@ GitHub 仓库条目可点击「查看技能」，选择包含 SKILL.md 的目录
 
 ### 存储与缓存
 
+在「插件操作」的「存储与缓存」中点击「清除市场缓存」，可删除 MCP 和 Skill 市场的本地目录缓存，保留收录索引与备份。其他窗口恢复焦点时会重新加载目录。
+
 打开「插件操作」里的「存储与缓存」，可查看本地索引、历史备份、回滚目录和回收站的占用。点击「释放内存缓存」后，插件会按需重新加载市场数据和 Skill 索引，保留磁盘文件、安装记录与限流状态。
 
 收录前轮换一份固定备份，续传时保留已有备份。旧版带时间戳的 Skill 索引备份超过 30 天后可勾选清理，最新一份始终保留。点击「清理所选」后核对文件名和大小，点击「确认永久删除」才会删除文件。预览有效期为 5 分钟。
@@ -136,6 +139,7 @@ GitHub 登录是可选的。可在 GitHub 访问设置中检测本机 `gh` 登�
 | 文件或目录 | 内容 |
 |---|---|
 | `registry.json` | 已注册服务器、来源和配置。 |
+| `market-mcp.json`、`market-skill.json` | MCP 和 Skill 市场的本地目录快照。 |
 | `catalog-cache.json` | MCP 目录缓存。 |
 | `skills-index.json` | Skill 本地索引、来源游标和覆盖说明。 |
 | `github-auth.json` | 本机保存的 GitHub 访问凭据；不通过页面返回明文。 |

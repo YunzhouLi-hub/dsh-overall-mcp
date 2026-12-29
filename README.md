@@ -7,7 +7,7 @@
 <p align="center"><a href="README.zh-CN.md">中文</a> | English</p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.6.2-4d6bfe" alt="version 1.6.2"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.7.0-4d6bfe" alt="version 1.7.0"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -38,6 +38,7 @@ Both markets offer card and list views. Recommendations use local preferences an
 
 ### Counters and ranking
 
+- Both markets show the local catalog first and refresh expired entries in the background. If a source fails, you can inspect the error and refresh immediately to retry.
 - Stars and download counts can refresh. Opening or paging measures supported counters for the visible items, with a five-minute cache for successful measurements. Manual refresh bypasses that cache.
 - Rate limits, network failures, or missing fields retain earlier values with a visible error and measurement time. Old values are not presented as a successful refresh.
 - Skills default to popularity order. SkillHub downloads and Stars receive a **30%** ranking weight, and displayed counters retain their original values. While browsing all sources without a search term, SkillHub entries start at rank **21**. If fewer than 20 other-source entries qualify, use the SkillHub source filter to see those items. Keyword searches include matching skills from every selected source.
@@ -107,6 +108,8 @@ The registered Skill list groups copies by marketplace identity or local name an
 
 Open 回收站 to filter removed installations, review their paths and restore one or more copies. Changed contents, occupied paths and duplicate marketplace identities block restoration. Review links, special files and directories over 10,000 files or 128 MiB manually. Restart DSH after changes.
 
+Choose 插件操作 → 存储与缓存 → 清除市场缓存 to clear local MCP and Skill catalogs while keeping collected indexes and backups. Other windows reload the catalogs when they regain focus.
+
 Open 插件操作 → 存储与缓存 to review index, backup, rollback and trash sizes. 释放内存缓存 releases cached listings and the in-memory Skill index while preserving files and rate limits. Index collection rotates one backup and keeps it when resuming. For legacy timestamped Skill index backups older than 30 days, select files and review 清理所选 before confirming permanent deletion within five minutes. The newest copy stays protected.
 
 Choose a destination in the Skill market. Use 批量安装 to select items from the current page or 查看技能 to select multiple directories from a GitHub repository. Check the destination and sources before confirming. Stopping a batch finishes the current item and skips remaining work.
@@ -130,6 +133,7 @@ Plugin data lives in `$DSH_HOME/overall-mcp/`, defaulting to `~/.dsh/overall-mcp
 | File or directory | Contents |
 |---|---|
 | `registry.json` | Registered servers, origins, and configuration. |
+| `market-mcp.json`, `market-skill.json` | Local snapshots of the MCP and Skill markets. |
 | `catalog-cache.json` | Cached MCP catalogs. |
 | `skills-index.json` | Skill index, source cursors, and coverage notes. |
 | `github-auth.json` | Locally saved GitHub credentials, never returned to the panel in plain text. |
