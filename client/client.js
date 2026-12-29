@@ -7106,8 +7106,6 @@ let marketSession = {};
                     setRepoStats({});
                     setRepoMedia({});
                     setMediaFailures([]);
-                    setSkillMetricNote(null);
-                    setSkillBatch(null);
                     setUpdateChecks(previous => ({ ...previous, skill: null }));
                     setStatsBusy(false);
                     setStarNote("");
@@ -7148,7 +7146,14 @@ let marketSession = {};
                         if (closed || latest !== request) return;
                         if (epoch !== sessionEpoch.current) { setVerifiedTab(tab); return; }
                         if (!state.marketEpoch) throw new Error("宿主未返回市场会话标识");
-                        acceptListing(state);
+                        if (acceptListing(state)) {
+                            const catalog = session.current?.market;
+                            const skills = session.current?.skillMarket;
+                            if (catalog && catalog.cacheRevision !== state.catalogRevision) resetCatalogView();
+                            if (skills && (skills.cacheRevision !== state.skillRevision || skills.skillStamp !== state.skillStamp)) {
+                                resetSkillMarketView();
+                            }
+                        }
                         setVerifiedTab(tab);
                     } catch (error) {
                         if (closed || latest !== request) return;
@@ -7174,16 +7179,26 @@ let marketSession = {};
             function resetMarketViews() {
                 marketSession = {};
                 session.current = null;
-                marketRequest.current.id++;
-                skillMarketRequest.current.id++;
-                setMarketBusy(false);
-                setSkillMarketBusy(false);
-                setMarketError("");
-                setSkillMarketError("");
-                setMarket(null);
-                setSkillMarket(null);
-                setDetail(null);
+                resetCatalogView();
+                resetSkillMarketView();
                 scrollPositions.current.clear();
+            }
+
+            function resetCatalogView() {
+                marketRequest.current.id++;
+                setMarketBusy(false);
+                setMarketError("");
+                setMarket(null);
+                setDetail(null);
+            }
+
+            function resetSkillMarketView() {
+                skillMarketRequest.current.id++;
+                setSkillMarketBusy(false);
+                setSkillMarketError("");
+                setSkillMarket(null);
+                setSkillMetricNote(null);
+                setSkillBatch(null);
             }
 
             const censusStamp = hostStatus?.census?.stamp;

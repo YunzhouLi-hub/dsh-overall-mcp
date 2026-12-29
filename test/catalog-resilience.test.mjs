@@ -555,6 +555,49 @@ test('旧 Skill 快照保留原账号和样本时间，拒绝来源与 ID 不一
   assert.deepEqual(saved.page.recommendationCandidates, [item]);
 });
 
+test('首次读取 Skill 失败也保留重试时间，按查询隔离，手动刷新和清除缓存允许重试', async t => {
+  let requests = 0;
+  let available = false;
+  const service = createServer((req, res) => {
+    requests++;
+    if (!available) return res.writeHead(503).end('offline');
+    res.end(JSON.stringify({ items: [] }));
+  });
+  service.listen(0, '127.0.0.1');
+  await once(service, 'listening');
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const origin = 'http://127.0.0.1:' + service.address().port;
+  const open = () => createSkillMarket({ fetchImpl: (url, init) => fetch(origin + new URL(url).pathname, init) });
+  const source = 'clawhub';
+  const market = open();
+  const failed = (await market.list({ source })).sources[0];
+  assert.match(failed.error, /503/);
+  assert.equal(failed.stale, false);
+  assert.equal(failed.cachedAt, undefined);
+  assert.deepEqual((await market.list({ source })).sources[0], failed);
+  assert.equal(requests, 1);
+  for (const query of ['one', 'two', 'one']) await market.list({ source, query });
+  assert.equal(requests, 3);
+  const entries = JSON.parse(JSON.stringify(market.samples()));
+  assert.equal(entries.length, 1);
+  const restarted = open();
+  restarted.restoreSamples(entries);
+  assert.deepEqual((await restarted.list({ source })).sources[0], failed);
+  assert.equal(requests, 3);
+  restarted.clearCache();
+  await restarted.list({ source });
+  assert.equal(requests, 4);
+  available = true;
+  assert.equal((await restarted.list({ source, refresh: true })).sources[0].error, null);
+  assert.equal((await restarted.list({ source })).sources[0].error, null);
+  assert.equal(requests, 5);
+  entries[0][1].failedAt = Date.now() - 61000;
+  const expired = open();
+  expired.restoreSamples(entries);
+  assert.equal((await expired.list({ source })).sources[0].error, null);
+  assert.equal(requests, 6);
+});
+
 test('Skill 刷新失败后保留样本和错误，重启及普通读取不推迟重试，成功后清除错误', async t => {
   let available = false;
   let requests = 0;

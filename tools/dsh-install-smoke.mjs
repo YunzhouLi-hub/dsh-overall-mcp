@@ -334,12 +334,15 @@ async function verifyMarketChanges(home) {
     assert.ok(initialEpoch && result.marketEpoch === initialEpoch);
     assert.equal((await list(get)).cached, true);
     const session = () => json(get, 'status?view=market');
-    assert.deepEqual(await session(), { marketEpoch: initialEpoch });
+    const before = await session();
+    assert.equal(before.marketEpoch, initialEpoch);
+    assert.equal(before.skillStamp, result.skillStamp);
+    assert.equal(before.skillRevision, result.cacheRevision);
     assert.ok(Date.now() < expires, '测试宿主必须在首个凭据缓存过期前启动');
     nextCredential = await account('review-one');
     await delay(Math.max(0, expires - Date.now() + 50));
     const [current, concurrent] = await Promise.all([session(), session()]);
-    assert.deepEqual(Object.keys(current), ['marketEpoch']);
+    assert.deepEqual(Object.keys(current).sort(), ['catalogRevision', 'marketEpoch', 'skillRevision', 'skillStamp']);
     assert.ok(current.marketEpoch && current.marketEpoch !== initialEpoch, '会话检查必须自动识别到期后更换的凭据');
     assert.deepEqual(concurrent, current);
     assert.deepEqual(await session(), current);
@@ -496,17 +499,64 @@ async function verifyMarketConsistency() {
     assert.equal(await metrics(), 200);
     const before = await json(get, 'storage');
     assert.ok(before.cache.marketItems > 0);
+    const session = () => json(get, 'status?view=market');
+    const initial = await session();
+    const catalog = await json(get, 'catalog', post({ source: 'github-mcp' }));
+    assert.equal(catalog.cacheRevision, initial.catalogRevision);
     const released = await json(get, 'storage/cache', post({ confirm: true }));
+    const afterRelease = await session();
+    assert.equal(initial.marketEpoch, afterRelease.marketEpoch);
+    assert.ok(afterRelease.skillRevision > initial.skillRevision && afterRelease.catalogRevision > initial.catalogRevision);
     assert.equal(released.cache.marketItems, 0);
     assert.equal(await metrics(), 404);
     assert.equal(await check(get, { source: 'official' }), retry);
     assert.equal(await metrics(), 200);
     const cleared = await json(get, 'storage/market-cache', post({ confirm: true }));
+    const afterClear = await session();
+    assert.equal(initial.marketEpoch, afterClear.marketEpoch);
+    assert.ok(afterClear.skillRevision > afterRelease.skillRevision && afterClear.catalogRevision > afterRelease.catalogRevision);
     assert.equal(cleared.cache.marketItems, 0);
     assert.equal(cleared.markets.skill.bytes + cleared.markets.mcp.bytes, 0);
     assert.equal(await metrics(), 404);
     assert.equal((await json(get, 'skills/market', post({ source: 'clawhub' }))).items[0].id, 'clawhub:indexed');
     console.log('PASS 清除缓存后拒绝旧条目，仍可从保留的本地索引重新读取');
+    const started = Date.now();
+    const reading = json(get, 'skills/market', post({ refresh: true }));
+    const retrying = async () => (await json(get, 'events')).events.some(row =>
+      row.kind === 'skill-download' && row.action === 'retry' && row.host === 'api.github.com' && Date.parse(row.at) >= started);
+    for (let i = 0; i < 60 && !await retrying(); i++) await delay(20);
+    assert.ok(await retrying(), '等待官方来源进入离线重试');
+    await save('skills-index.json', { at: new Date().toISOString(), complete: true,
+      rows: Array.from({ length: 111 }, (_, i) => ({
+        id: 'clawhub:updated-' + i, source: 'clawhub', name: 'updated-' + i, title: 'updated-' + i,
+      })) });
+    const result = await reading;
+    const latest = await session();
+    assert.notEqual(latest.skillStamp, afterClear.skillStamp);
+    assert.equal(result.skillStamp, latest.skillStamp);
+    assert.equal(result.cacheRevision, latest.skillRevision);
+    assert.equal(result.index.rows, 111);
+    const next = await json(get, 'skills/market?preferCache=1');
+    assert.equal(next.cached, true);
+    assert.equal(next.index.rows, result.index.rows);
+    assert.equal(next.paging.matched, result.paging.matched);
+    assert.equal(next.skillStamp, result.skillStamp);
+    const failed = result.sources.find(row => row.id === 'official');
+    assert.ok(failed.error && !failed.stale && !failed.cachedAt);
+    retry = failed.failedAt + 60000;
+    assert.equal(result.expiresAt, retry);
+    assert.equal((await json(get, 'skills/market?source=official')).expiresAt, retry);
+    assert.ok((await json(get, 'events')).events.some(row =>
+      row.kind === 'market-cache' && row.market === 'skill' && row.action === 'index-retry'));
+    console.log('PASS 读取中替换 Skill 索引，当前响应和磁盘首页都使用新索引，首次失败保留重试时间');
+  }, true);
+  await withWeb(home, async get => {
+    const result = await json(get, 'skills/market?source=official');
+    assert.equal(result.expiresAt, retry);
+    assert.equal(result.sources[0].stale, false);
+    assert.equal(result.sources[0].cachedAt, undefined);
+    assert.equal((await json(get, 'skills/market?preferCache=1')).index.rows, 111);
+    console.log('PASS 首次无样本的 Skill 请求失败后重启仍沿用原重试时间');
   }, true);
 }
 
