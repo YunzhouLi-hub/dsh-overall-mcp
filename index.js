@@ -11134,13 +11134,7 @@ async function apply(ctx) {
     emit({ kind: "market-cache", action: "account-changed", revision: marketEpoch });
   }
   const refreshGithubAuth = async ({ force = false, useGh = "auto" } = {}) => {
-    let status;
-    try {
-      status = await resolveGithubAuth({ dir, force, useGh });
-    } catch (err) {
-      log?.warn?.(`overall-mcp: GitHub credential resolution failed: ${String(err?.message ?? err)}`);
-      status = githubAuthStatus();
-    }
+    const status = await resolveGithubAuth({ dir, force, useGh });
     syncMarketAccount(status);
     const observation = `${status.checkedAt}:${status.source}:${status.error ?? ""}`;
     if (observation !== lastAuthObservation && useGh === "auto") {
@@ -12028,8 +12022,7 @@ async function apply(ctx) {
   async function skillMarketPayload(options) {
     const { source, query, category, sort, offset, limit, refresh, preferCache } = options;
     const home2 = source === "all" && !query && category === "all" && sort === "default" && !offset && limit === 20;
-    await initialAuth;
-    if (source === "all" || source === "official" || source === "github") await refreshGithubAuth();
+    await refreshGithubAuth();
     const account = marketAccount;
     const order = home2 && refresh ? ++skillHomeRevision : skillHomeRevision;
     return skillDisk.once(JSON.stringify([options, order]), async (revision) => {
@@ -13629,7 +13622,7 @@ async function apply(ctx) {
     };
   }
   async function doBrowse(options = {}, mode = "catalog") {
-    await initialAuth;
+    await refreshGithubAuth();
     return catalogDisk.once(JSON.stringify([mode, options]), async (revision) => {
       const epoch = marketEpoch;
       const reads = /* @__PURE__ */ new Map();
@@ -13784,7 +13777,7 @@ async function apply(ctx) {
   }
   async function doAddSourceImpl({ url, label } = {}) {
     const next = addSourceTo({ version: 1, sources: customSources }, { url, label });
-    await initialAuth;
+    await refreshGithubAuth();
     await (catalogRestore ??= restoreDirectory(catalogCache));
     await saveSources(next.doc.sources);
     await changeDirectorySources(next.source.id);
@@ -13796,7 +13789,7 @@ async function apply(ctx) {
     if (typeof id !== "string" || !id.trim()) throw new Error("id required");
     const { doc, removed } = removeSourceFrom({ version: 1, sources: customSources }, id.trim());
     if (!removed) throw new Error(`unknown source: ${id.trim()}`);
-    await initialAuth;
+    await refreshGithubAuth();
     await (catalogRestore ??= restoreDirectory(catalogCache));
     await saveSources(doc.sources);
     const dropped = await changeDirectorySources(removed.id);
@@ -13905,12 +13898,17 @@ async function apply(ctx) {
   }
   const repoMediaCache = /* @__PURE__ */ new Map();
   const repoMediaRevision = /* @__PURE__ */ new Map();
-  const initialAuth = refreshGithubAuth();
+  void refreshGithubAuth().catch((error) => {
+    const message = redactSecrets(error?.message ?? error);
+    log?.warn?.(`overall-mcp: GitHub credential resolution failed: ${message}`);
+    emit({ kind: "auth", action: "auto-resolve", ok: false, error: message });
+  });
   const REPO_MEDIA_TTL_MS = 6 * 60 * 60 * 1e3;
   const REPO_MEDIA_FAIL_TTL_MS = 5 * 60 * 1e3;
   const REPO_MEDIA_MAX = 24;
   const REPO_MEDIA_CACHE_MAX = 120;
   async function doRepoMedia({ repos = [], refresh = false } = {}) {
+    await refreshGithubAuth();
     const epoch = marketEpoch;
     const keys = [...new Set((Array.isArray(repos) ? repos : []).map((r) => String(r ?? "").trim()).filter((r) => /^[\w.-]+\/[\w.-]+$/.test(r)))].slice(0, REPO_MEDIA_MAX);
     const now = Date.now();
@@ -14192,7 +14190,7 @@ async function apply(ctx) {
       ["/api/overall-mcp/status", ["GET"], guard(async (req) => {
         const view = new URL(req.url).searchParams.get("view");
         if (view === "market") {
-          await initialAuth;
+          await refreshGithubAuth();
           return json({ marketEpoch });
         }
         return json(await statusPayload(view === "panel"));

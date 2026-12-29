@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { CATALOG_SOURCES } from '../lib/catalog.js';
 import { activateSkill, skillSnapshot } from '../lib/skill-changes.js';
-import { storeGhCache } from '../lib/github-auth.js';
+import { GH_CACHE_TTL_MS, storeGhCache } from '../lib/github-auth.js';
 import { readSkills, SKILL_ICON_METADATA } from '../lib/skills.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -321,15 +321,32 @@ async function verifyMarketChanges(home) {
   old.page.recommendationCandidates.unshift(previous);
   old.entries.push(['github', { at: old.at, items: [previous] }]);
   await writeFile(path.join(data, 'market-skill.json'), JSON.stringify(old));
+  const expires = Date.now() + 8000;
+  await storeGhCache(data, {
+    token: firstCredential, status: { login: 'review-one', scopes: [] }, at: expires - GH_CACHE_TTL_MS,
+  });
   let initialEpoch;
+  let nextCredential;
   await offline(async get => {
     const result = await page(get);
     assert.ok(result.cached && result.items.some(item => item.id === previous.id));
     initialEpoch = (await json(get, 'status?view=panel')).marketEpoch;
     assert.ok(initialEpoch && result.marketEpoch === initialEpoch);
     assert.equal((await list(get)).cached, true);
+    const session = () => json(get, 'status?view=market');
+    assert.deepEqual(await session(), { marketEpoch: initialEpoch });
+    assert.ok(Date.now() < expires, '测试宿主必须在首个凭据缓存过期前启动');
+    nextCredential = await account('review-one');
+    await delay(Math.max(0, expires - Date.now() + 50));
+    const [current, concurrent] = await Promise.all([session(), session()]);
+    assert.deepEqual(Object.keys(current), ['marketEpoch']);
+    assert.ok(current.marketEpoch && current.marketEpoch !== initialEpoch, '会话检查必须自动识别到期后更换的凭据');
+    assert.deepEqual(concurrent, current);
+    assert.deepEqual(await session(), current);
+    assert.equal((await json(get, 'storage')).cache.marketItems, 0);
+    assert.equal((await get('skills/market/metrics', { method: 'POST', body: { ids: [previous.id] } })).status, 404);
   });
-  const nextCredential = await account('review-one');
+  console.log('PASS 同一宿主凭据缓存到期后，仅检查市场会话即可隔离旧条目，并发检查返回同一会话');
   await offline(async get => {
     const auth = await json(get, 'auth');
     assert.equal(auth.login, 'review-one');
