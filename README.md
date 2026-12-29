@@ -7,7 +7,7 @@
 <p align="center"><a href="README.zh-CN.md">中文</a> | English</p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.7.0-4d6bfe" alt="version 1.7.0"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.7.1-4d6bfe" alt="version 1.7.1"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -22,7 +22,7 @@ Validated compatibility target: **DSH 0.2.2-rc.5 / 0.3.0-rc.4 / 0.3.0-rc.5 / 0.4
 | View | What it provides |
 |---|---|
 | **MCP · Registered** | Scan host MCP configurations, inspect connections, enable, disable, configure, check, or remove servers. Filter and group by source, with source-wide bulk actions. |
-| **MCP · Market** | Search, categorize, bookmark, and install deduplicated entries from the official Registry, Smithery, Docker MCP, GitHub MCP, Awesome Remote, and Awesome List. |
+| **MCP · Market** | Search, categorize, bookmark, and install deduplicated entries from the official Registry, Docker MCP, GitHub MCP, Awesome Remote, and Awesome List. |
 | **Skill · Registered** | Read `$DSH_HOME/skills`, `~/.agents/skills`, `~/.claude/skills`, and `~/.codex/skills`. Inspect descriptions, origins, files, and directories, with search, sorting, and an alphabet index. |
 | **Skill · Market** | Browse ClawHub, Anthropic official skills, SkillHub, and GitHub. Use a local index, categories, source filters, popularity ranking, and installation. |
 | **MCP · Calls** | Inspect tool requests, responses, outcomes, latency, and connection failures over the last hour, 24 hours, or 7 days. |
@@ -38,6 +38,7 @@ Both markets offer card and list views. Recommendations use local preferences an
 
 ### Counters and ranking
 
+- Smithery retired its API, CLI, and hosted endpoints. Open MCP → Market → 管理来源 → [Smithery](https://www.smithery.ai/) to look up the provider. Replace flagged connections with the provider’s own MCP URL or start command. Existing configurations are preserved.
 - Both markets show the local catalog first and refresh expired entries in the background. If a source fails, you can inspect the error and refresh immediately to retry.
 - Stars and download counts can refresh. Opening or paging measures supported counters for the visible items, with a five-minute cache for successful measurements. Manual refresh bypasses that cache.
 - Rate limits, network failures, or missing fields retain earlier values with a visible error and measurement time. Old values are not presented as a successful refresh.

@@ -366,6 +366,34 @@ test('旧索引移除无法确认公开的 GitHub 条目并重置断点，保留
   }
 });
 
+for (const version of [1, 2]) {
+  test('清理 Smithery 缓存并保留其他来源、时间和账号，快照版本 ' + version, async t => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'retired-source-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'market-mcp.json');
+    const at = Date.now() - 3600000;
+    const keep = { source: 'awesome-remote', id: 'keep', install: { url: 'https://vendor.example/mcp' } };
+    const old = { source: 'awesome-remote', id: 'proxy', install: { url: 'https://vendor.run.tools' } };
+    const entries = [['smithery', { at, items: [{ source: 'smithery', id: 'smithery:foo' }], error: 'ECONNRESET' }],
+      ['awesome-remote', { at, items: [keep, old] }]];
+    await writeFile(file, JSON.stringify({ kind: 'mcp', version, account: 'test', scope: 'scope', at, total: 3, entries }));
+    const events = [];
+    const open = () => createMarketCache(dir, 'mcp', event => events.push(event)).read();
+    const saved = await open();
+    assert.equal(saved.total, undefined);
+    assert.equal(saved.at, at);
+    assert.equal(saved.account, 'test');
+    assert.equal(saved.scope, 'scope');
+    assert.deepEqual(saved.entries, [['awesome-remote', { at, items: [keep] }]]);
+    const onDisk = JSON.parse(await readFile(file, 'utf8'));
+    assert.equal(onDisk.version, 2);
+    assert.deepEqual(onDisk.entries, saved.entries);
+    assert.equal(onDisk.total, undefined);
+    assert.deepEqual(await open(), onDisk);
+    assert.deepEqual(events.filter(e => e.action === 'retired-source').map(e => e.removed), [2]);
+  });
+}
+
 test('旧版目录快照迁移后保留独立来源，首次预览直接合并本地公开普查记录', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'public-migration-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -473,9 +501,10 @@ test('已完成的本地搜索在目录更新后不再命中旧列表', async t 
 
 test('首屏裁剪不改变完整目录的去重总数和各来源计数', async () => {
   const cache = createCatalogCache();
+  const sampleSize = 220;
   for (const source of CATALOG_SOURCES) {
     if (source === 'github-mcp') continue;
-    const items = Array.from({ length: 200 }, (_, i) => ({ id: source + ':' + i, title: source + i, source }));
+    const items = Array.from({ length: sampleSize }, (_, i) => ({ id: source + ':' + i, title: source + i, source }));
     items[199].repository = 'https://github.com/Test/Common.git';
     items[198].repository = 'https://github.com/test/common';
     cache.storeSourceResult(source + '||100', { items });
@@ -489,7 +518,7 @@ test('首屏裁剪不改变完整目录的去重总数和各来源计数', async
   const full = await browseCatalog(options);
   assert.ok(preview.firstScreen && preview.items.length < full.items.length);
   assert.ok(preview.items.some(item => item.id === 'github:test/repo-105'));
-  assert.equal(full.total, 1110);
+  assert.equal(full.total, (CATALOG_SOURCES.length - 1) * (sampleSize - 2) + rows.length);
   assert.equal(preview.total, full.total);
   assert.equal(preview.deduped, full.deduped);
   assert.deepEqual(preview.mergedCounts, full.mergedCounts);

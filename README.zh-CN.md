@@ -7,7 +7,7 @@
 <p align="center">中文 | <a href="README.md">English</a></p>
 
 <p align="center">
- <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.7.0-4d6bfe" alt="version 1.7.0"></a>
+ <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.7.1-4d6bfe" alt="version 1.7.1"></a>
  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4d6bfe" alt="license MIT"></a>
  <img src="https://img.shields.io/badge/node-%5E22.19%20%7C%7C%20%3E%3D24-4d6bfe" alt="node ^22.19 || >=24">
 </p>
@@ -22,7 +22,7 @@
 | 页面 | 可以做什么 |
 |---|---|
 | **MCP · 已注册** | 扫描宿主机 MCP 配置，查看连接状态，启用、停用、配置、检查或移除服务器。支持来源筛选、分组和按来源批量操作。 |
-| **MCP · 市场** | 聚合官方 Registry、Smithery、Docker MCP、GitHub MCP、Awesome 远程与 Awesome 清单，去重后搜索、分类、收藏和安装。 |
+| **MCP · 市场** | 聚合官方 Registry、Docker MCP、GitHub MCP、Awesome 远程与 Awesome 清单，去重后搜索、分类、收藏和安装。 |
 | **Skill · 已注册** | 扫描 `$DSH_HOME/skills`、`~/.agents/skills`、`~/.claude/skills`、`~/.codex/skills`，查看说明、来源、文件和目录。支持搜索、排序与字母定位。 |
 | **Skill · 市场** | 浏览 ClawHub、Anthropic 官方技能、SkillHub 和 GitHub；支持本地索引、分类、来源筛选、热门排序与安装。 |
 | **MCP · 调用记录** | 查看工具请求与响应、成功或失败、耗时及连接异常，按近 1 小时、24 小时或 7 天筛选。 |
@@ -38,6 +38,7 @@ MCP 与 Skill 市场支持卡片和列表两种布局。推荐区使用保存在
 
 ### 统计与排序
 
+- Smithery 已停用旧 API、CLI 和托管地址。可通过 MCP 市场的「管理来源」打开 [Smithery 公开目录](https://www.smithery.ai/)，查找服务商的 MCP 地址或启动命令。已注册列表会标记需要迁移的连接器并保留原配置。
 - 打开 MCP 或 Skill 市场时，插件优先显示本地目录，数据过期后在后台刷新。刷新失败时可查看来源和原因，点击刷新可立即重试。
 - Star、下载量等数字会更新。浏览或翻页时测量当前页可获取的统计，成功缓存五分钟；点击刷新会绕过该缓存。
 - 上游限流、网络异常或统计字段缺失时，保留已有数字并显示失败提示和测量时间，不把旧数字当作刷新成功。

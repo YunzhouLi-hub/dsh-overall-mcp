@@ -16,7 +16,7 @@
 // Two tabs:
 //   「已注册」 — servers grouped by import source (collapsible, per-group switch)
 //   「MCP 市场」— live discovery of available MCP servers from the public
-//                 catalogs (official registry / Smithery / Docker Hub /
+//                 catalogs (official registry / Docker Hub /
 //                 awesome-remote-mcp-servers / awesome-mcp-servers)
 //
 // Host API (Connection-authenticated same-origin fetch routes, index.js). The
@@ -62,7 +62,7 @@ window.__ModuleLoader__.load({
 		// probe also checks CHANGELOG.md's newest section is this version, since
 		// a release note that stops at an older build tells a reader what
 		// changed in code they are not running.
-		const CLIENT_VERSION = "1.7.0";
+		const CLIENT_VERSION = "1.7.1";
 		// Where 「点个 star」 points. A constant, not a config: it is this
 		// plugin's own repository, and a panel that could be pointed at another
 		// repository would be asking for a star it does not deserve.
@@ -242,7 +242,6 @@ window.__ModuleLoader__.load({
 		const MARKET_SOURCES = [
 			["", "全部市场"],
 			["official-registry", "官方 Registry"],
-			["smithery", "Smithery"],
 			["docker-catalog", "Docker MCP Catalog"],
 			["github-mcp", "GitHub MCP"],
 			["awesome-remote", "Awesome 远程"],
@@ -265,7 +264,6 @@ window.__ModuleLoader__.load({
 		/** Compact source names for the per-source counters line. */
 		const SOURCE_SHORT = {
 			"official-registry": "官方",
-			smithery: "Smithery",
 			"docker-catalog": "Docker",
 			"github-mcp": "GitHub",
 			"awesome-remote": "远程",
@@ -1916,7 +1914,7 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
         }
         const pendingStates = [["starting","正在连接"],["external","外部提供"],["idle","未连接"]];
 
-		function ServerRow({ server, busy, checking, hinting, job, onToggle, onRemove, onUpdate, onConfigure, onHealth }) {
+		function ServerRow({ server, busy, checking, job, onToggle, onRemove, onUpdate, onConfigure, onHealth }) {
 			const enabled = server.enabled !== false;
 			const provided = server.providedExternally === true;
             const state = connectionState(server);
@@ -1971,7 +1969,7 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
 			// what proves in a real engine that the line clamp survived.
             const hasConfig = Boolean(server.config || server.channel === "cli-json");
             const healthAction = createElement("button", { key: "health", type: "button", style: { ...styles.textBtn, color: T.brand, padding: "4px 0", fontSize: 14 }, disabled: busy || checking, title: "检查挂载、握手、工具与声明的要求", onClick: () => onHealth(server) }, checking ? "检查中…" : "检查");
-            const configAction = hasConfig ? createElement("button", { key: "cfg", type: "button", style: needsConfig ? { ...styles.smallPrimary } : { ...styles.textBtn, color: T.brand, padding: "4px 0", fontSize: 14 }, disabled: busy || checking || hinting, title: needsConfig ? `填写 ${configMissing.join("、") || "必填项"}` : "查看或修改配置", onClick: () => onConfigure(server) }, hinting ? "确认中…" : "配置") : null;
+            const configAction = hasConfig ? createElement("button", { key: "cfg", type: "button", style: needsConfig ? { ...styles.smallPrimary } : { ...styles.textBtn, color: T.brand, padding: "4px 0", fontSize: 14 }, disabled: busy || checking, title: needsConfig ? `填写 ${configMissing.join("、") || "必填项"}` : "查看或修改配置", onClick: () => onConfigure(server) }, "配置") : null;
             const updateAction = newVersion && !settled ? createElement("button", { key: "update", type: "button", style: { ...styles.smallPrimary, ...(rowStatus ? styles.buttonBusy : {}) }, disabled: busy || checking || rowStatus !== null, title: rowStatus === "running" ? "这一台正在更新" : rowStatus === "pending" ? "已排队，轮到时自动开始" : undefined, onClick: () => onUpdate(server) }, rowStatus === "running" ? "更新中…" : rowStatus === "pending" ? "等待中" : "更新") : null;
             const source = sourceLabel(server.source);
             return createElement("div", { className: "omkt-srow", style: { borderBottom: `1px solid ${T.line2}` } }, [
@@ -2002,7 +2000,7 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
                         ]),
                     ]),
                 ]),
-                createElement("div", { key: "notices", style: { display: "flex", gap: 8, flexWrap: "wrap", padding: needsConfig || badge || orphan || checkFailed || didUpdate || server.health || failed ? "0 20px 10px 66px" : 0 } }, [
+                createElement("div", { key: "notices", style: { display: "flex", gap: 8, flexWrap: "wrap", padding: server.smitheryMigration || needsConfig || badge || orphan || checkFailed || didUpdate || server.health || failed ? "0 20px 10px 66px" : 0 } }, [
 				needsConfig
 					? createElement("span", {
 						key: "needcfg", style: styles.configBadge,
@@ -2039,16 +2037,14 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
 								title: (server.health.checks || []).map((c) => `${c.ok ? "✓" : "✗"} ${c.detail}`).join("\n") || undefined,
 							}, healthLine(server.health))
 							: null,
-						// 旧装法的行（`@smithery/cli run …`）握手不会完成，原因不是慢：
-						// CLI 把记录解析成远程端点，拉起 mcp-remote 等浏览器登录。0.11.1
-						// 起按来源装成远程 http，但改不了已经装下的行——所以这里给出唯一
-						// 有效的下一步，而不是让它一直红着。
-						server.health && !server.health.ok && server.channel === "cli-json"
-							? createElement("div", {
-								key: "legacycli",
-								style: { ...styles.meta, color: "light-dark(#8a5a00, #ffc36a)", whiteSpace: "normal" },
-							}, "这是旧装法（Smithery CLI 解析成远程端点，要浏览器登录）。移除后重新安装，会按它自己托管的方式装成远程 http。")
-							: null,
+                    server.smitheryMigration && createElement("div", {
+                        key: "smithery-migration", role: "note",
+                        style: { ...styles.meta, color: "light-dark(#8a5a00, #ffc36a)", whiteSpace: "normal", width: "100%" },
+                    }, [
+                        server.smitheryMigration === "cli" ? "Smithery CLI 已停用。" : "Smithery 托管地址已停用。",
+                        "请改用服务商提供的 MCP 地址或启动命令。原配置已保留。 ",
+                        createElement(SmitheryDirectoryLink, { key: "directory" }),
+                    ]),
                 ]),
             ]);
 		}
@@ -2176,19 +2172,11 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
 					// guessed, and the sheet can say where it came from.
 					? "这些字段是这个端点自己要求的：不带凭据请求一次，它回了 401 并说明了要什么。"
 				: server.config?.origin === "smithery"
-					// A Smithery row does declare fields, and they are not
-					// environment variables: the CLI takes one JSON argument.
-					// Saying 「这个来源没有声明配置项」 over a filled-in form was
-					// the sheet denying what it was showing.
-					? "这些字段来自 Smithery 为这台服务器声明的配置；保存后以 --config 的 JSON 交给 CLI。"
+                    ? "以下为本地保留的 Smithery 配置字段。请使用服务商提供的 MCP 地址或启动命令迁移。"
 					: server.config?.origin === "args"
 						? "这个来源没有声明配置项；下面是从它的启动命令里认出来的变量名，所以一个都没有标「必填」——只有发布方声明过的才算必填。"
-						// Nothing declared is a legitimate answer, and it means the
-						// server works without configuration — not that this sheet
-						// failed to find out. Say which of the two happened, because
-						// 「留空即可」 read as a shrug over a server that does need a key.
-						: server.channel === "cli-json"
-							? "已向 Smithery 确认：这台服务器没有声明要填的配置项，不填也能启动；下面的空行留给你补额外变量。"
+                        : server.channel === "cli-json"
+                            ? "本地没有保存配置字段，请查阅服务商的配置说明。"
 							: "官方注册表、启动命令、来源详情都查过了：这台服务器没有声明要填的配置项，不填也能启动；下面的空行留给你补额外变量。";
 			const missing = result?.missing ?? server.config?.missing ?? [];
 			const requiredMissing = requiredStillMissing(fields, values);
@@ -2494,7 +2482,7 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
 			]);
 		}
 
-		function SourceGroup({ source, servers, allServers = servers, busy, checkingKeys, hintingKey, jobOf, collapsed, onToggleCollapsed, onToggleSource, onToggleServer, onRemove, onUpdate, onConfigure, onHealth }) {
+		function SourceGroup({ source, servers, allServers = servers, busy, checkingKeys, jobOf, collapsed, onToggleCollapsed, onToggleSource, onToggleServer, onRemove, onUpdate, onConfigure, onHealth }) {
 			const enabledCount = allServers.filter((s) => s.enabled !== false).length;
 			const allOn = enabledCount === allServers.length && allServers.length > 0;
 			return createElement("div", { style: styles.group }, [
@@ -2519,7 +2507,6 @@ const interFont = "data:font/woff2;base64,d09GMgABAAAAALzwABUAAAAB4FAAALx0AAEAAA
 					servers.map((server) => createElement(ServerRow, {
 						key: rowKey(server), server, busy,
 						checking: (checkingKeys ?? []).includes(rowKey(server)),
-						hinting: hintingKey === rowKey(server),
 						job: jobOf(server),
 						onToggle: onToggleServer, onRemove, onUpdate, onConfigure, onHealth,
 					}))),
@@ -3178,10 +3165,10 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
             const summary = entry?.[3] || plainText(item.description || enriched?.description || "来源未提供描述");
             const stars = starCountOf(item, stats);
             const group = item.group && item.group !== "__none__" ? item.group : item.category || "未分类";
-            const href = [item.repository, enriched?.homepage, item.homepage].find(publicPageUrl) || (item.source === "smithery" && item.qualifiedName ? `https://smithery.ai/servers/${item.qualifiedName}` : null);
+            const href = [item.repository, enriched?.homepage, item.homepage].find(publicPageUrl) || null;
             const command = String(item.install?.command ?? "");
             const runner = /npx/i.test(command) ? "npx" : /uvx/i.test(command) ? "uvx" : /docker/i.test(command) ? "docker" : "本地命令";
-            const method = !item.install ? item.installable ? "可一键安装" : "需手动配置" : item.install.transport === "stdio" ? `stdio · ${runner}` : item.install.deferred ? "远程 · 装时取端点" : "远程 · 免安装";
+            const method = !item.install ? item.installable ? "可一键安装" : "需手动配置" : item.install.transport === "stdio" ? `stdio · ${runner}` : "远程 · 免安装";
             const source = SOURCE_LABELS[`catalog:${item.source}`] ?? item.source;
             const metric = typeof item.installs === "number" ? `${compact(item.installs)} ${item.installsLabel || "次使用"}` : typeof stars === "number" ? `★ ${compact(stars)}` : item.localInstalls > 0 ? `${item.localInstalls} 次本机安装` : "";
             const info = [source, method, item.statsAt ? `来源统计时间 ${new Date(item.statsAt).toLocaleString()}` : "", enriched?.fetchedAt ? `仓库统计时间 ${new Date(enriched.fetchedAt).toLocaleString()}` : "", enriched?.stale ? "仓库统计更新失败，保留旧值" : "", item.statsStale ? "来源读取失败，保留旧统计" : "", typeof stars === "number" ? `GitHub Star ${stars}` : "", item.localInstalls > 0 ? `从本市场安装过 ${item.localInstalls} 次` : ""].filter(Boolean).join(" · ");
@@ -3660,6 +3647,10 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 		}
 
 		/** A clickable external link chip. */
+        function SmitheryDirectoryLink() {
+            return createElement(LinkChip, { href: "https://www.smithery.ai/", label: "浏览 Smithery 目录 ↗", title: "在浏览器中查找服务商的 MCP 地址" });
+        }
+
 		function LinkChip({ href, label, title }) {
 			if (!href) return null;
 			return createElement("a", {
@@ -3733,14 +3724,6 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 					? [item.install.command, ...(item.install.args ?? [])].join(" ")
 					: item.install.url
 				: null;
-			// Smithery's `repository`/`homepage` point at its own listing rather
-			// than the upstream project, so neither is a useful "官网" — but its
-			// listing IS the only upstream page there is, and a card that reaches
-			// nothing is worse than one that reaches the registry that hosts it.
-			// Verified: smithery.ai/server/<name> 308-redirects to /servers/<name>.
-			const registryPage = item.source === "smithery" && item.qualifiedName
-				? `https://smithery.ai/servers/${item.qualifiedName}`
-				: null;
 			// GitHub access on this network class is intermittent (measured: TCP
 			// connect timeout for hours, then 200 again). gh-proxy.com serves
 			// repo pages today — dshmarket measured it as 403 in 2026-09 and its
@@ -3749,7 +3732,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 			const ghMirror = repo && repositoryPage
 				? `https://gh-proxy.com/${repositoryPage}`
 				: null;
-			const titleHref = repositoryPage || homepage || registryPage || null;
+			const titleHref = repositoryPage || homepage || null;
 
 			return createElement("div", {
 				className:"omkt-scrim", style: styles.overlay,
@@ -3813,7 +3796,6 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
 							// A hosted endpoint IS its address: showing it lets the
 							// user point any other MCP client at the same server.
 							[item.install?.transport === "streamable-http" ? publicPageUrl(item.install.url) : null, "MCP 端点"],
-							[registryPage, "Smithery 页面"],
 						].filter(([href]) => typeof href === "string" && href.length > 0);
 						const seen = new Set();
 						const unique = candidates.filter(([href]) => {
@@ -3940,7 +3922,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                         item.install?.transport==="stdio" ? "安装后，DSH 将通过本地进程调用工具。请先核对启动命令、参数与软件包来源。" :
                         "安装后在已注册页面检查远程连接，按服务要求完成身份验证。"),
                     createElement("p",null,plainText(description)),
-                    LinkChip({href:homepage || repositoryPage || registryPage,label:"打开项目文档 ↗"})),
+                    LinkChip({href:homepage || repositoryPage,label:"打开项目文档 ↗"})),
                 section("工具与权限",
                     DetailRow("传输方式",item.transport || item.install?.transport || "未提供"),
                     DetailRow("工具数量",Number.isInteger(server?.health?.toolCount) ? `${server.health.toolCount} 个` : item.installed ? "请在已注册页面执行检查" : "安装并检查后可查看"),
@@ -3953,7 +3935,7 @@ function MarketCard({ item, stats, busy, installing, rank, usageSort, onInstall,
                     DetailRow("更新时间",(enriched?.pushedAt || item.updatedAt)?.slice(0,10)||"未提供"),
                     repo && repositoryPage && LinkChip({href:"https://github.com/"+repo+"/releases",label:"查看 GitHub 发布记录 ↗"})),
                 section("配置", [
-                    !installCmd && createElement("p",{key:"hint"},item.install?.deferred?"安装时获取服务端点。":"目录未提供启动命令或端点。"),
+                    !installCmd && createElement("p",{key:"hint"},"目录未提供启动命令或端点。"),
                     configure && createElement("button",{key:"configure",type:"button",style:styles.button,disabled:busy,onClick:()=>{onClose();configure();}},"配置连接"),
 					// the exact command the plugin would run, so nothing is hidden
 					installCmd
@@ -5650,7 +5632,6 @@ let marketSession = {};
 			// The row whose 「配置」 is asking its source what it takes. One at a
 			// time is the honest model: the sheet is a single place, and each ask
 			// is a request to a third party.
-			const [configHintKey, setConfigHintKey] = useState(null);
 			const [error, setError] = useState("");
 			const [message, setMessage] = useState("");
 			// A mount failure is its own block, not a one-line error: it carries
@@ -7295,47 +7276,7 @@ let marketSession = {};
 					setCheckingKeys((prev) => prev.filter((k) => k !== key));
 				}
 			};
-			// Opening the sheet is the whole click; the save is the sheet's own
-			// POST, because only it holds the values (and only it knows which of
-			// them was actually touched).
-			//
-			// One detour first: a row knows it takes configuration without knowing
-			// what it takes (a Smithery entry installed before its schema was
-			// fetched). Opening an empty form there is the 「装了却没有配置界面」
-			// complaint — the server does declare a key, nobody asked. So ask, once,
-			// on the click, and open whatever the row says afterwards.
-			const doConfigure = async (server) => {
-				const key = rowKey(server);
-				if (!server.config && server.channel === "cli-json") {
-					// Asking the source takes up to 8 s on a slow one. The row says
-					// so while it waits (「确认中…」), and a second click is a second
-					// request nobody wanted.
-					if (configHintKey === key) return;
-					setConfigHintKey(key);
-					try {
-						const reply = await api("/config-hints", {
-							method: "POST",
-							body: JSON.stringify(rowRef(server)),
-							timeoutMs: 8000,
-						});
-						if (reply?.server) {
-							setConfigTarget(reply.server);
-							return;
-						}
-						// The source had nothing to declare: that is an answer, say it
-						// rather than letting the sheet appear to have ignored the ask.
-						setMessage(`${server.name} 的来源没有声明配置项；下面的表单可以直接手填。`);
-					} catch (err) {
-						// Ask-a-source is best-effort: an unreachable registry must not
-						// stop the sheet from opening, it only means it has nothing to
-						// declare yet.
-						setMessage(`${server.name} 的来源这次没有回应（${String(err?.message ?? err)}）；表单仍可手填。`);
-					} finally {
-						setConfigHintKey(null);
-					}
-				}
-				setConfigTarget(server);
-			};
+            const doConfigure = server => setConfigTarget(server);
 			const afterConfigure = async () => {
 				// The reply already carries the fresh row list; refetch anyway so
 				// badges and counts on the page agree with the registry file.
@@ -7969,7 +7910,7 @@ let marketSession = {};
                 if (!row) return null;
                 const checking = checkingKeys.includes(rowKey(row));
                 if (row.needConfig && (row.config || row.channel === "cli-json"))
-                    return {label:"去配置",warning:true,busy:checking||configHintKey===rowKey(row),run:()=>doConfigure(row)};
+                    return {label:"去配置",warning:true,busy:checking,run:()=>doConfigure(row)};
                 if (canUpgrade(row)) return { label:"更新",busy:checking,run:()=>doUpdate(row) };
                 if (hasFailure(row)) return {label:"查看异常",warning:true,run:()=>{
                     setSourceFilter(row.source); setStateFilter("failed"); setNameFilter(row.name); changeRegistryView({page:0}); setTab("registry");
@@ -8821,7 +8762,7 @@ let marketSession = {};
 						? createElement("div", { key: "nomatch", style: styles.message }, "没有符合筛选条件的服务器。")
 						: null,
 					...(groupBySource ? registryPageGroups.map(([source, list]) => createElement(SourceGroup, {
-						key: source, source, servers: list, allServers: all.filter(row => (row.source || "manual") === source), busy, checkingKeys, hintingKey: configHintKey, jobOf,
+						key: source, source, servers: list, allServers: all.filter(row => (row.source || "manual") === source), busy, checkingKeys, jobOf,
 						collapsed: collapsed.has(source),
 						onToggleCollapsed: () => toggleCollapsed(source),
 						onToggleSource: doToggleSource,
@@ -8831,7 +8772,7 @@ let marketSession = {};
 						onConfigure: doConfigure,
 						onHealth: doHealth,
 					})) : [createElement("div", { key: "flat", className: "omkt-reg-table" }, [createElement(RegistryColumns, { key: "columns" }), ...registryPageRows.map((server) => createElement(ServerRow, {
-                        key: rowKey(server), server, busy, checking: checkingKeys.includes(rowKey(server)), hinting: configHintKey === rowKey(server), job: jobOf(server),
+                        key: rowKey(server), server, busy, checking: checkingKeys.includes(rowKey(server)), job: jobOf(server),
                         onToggle: doToggle, onRemove: doRemove, onUpdate: doUpdate, onConfigure: doConfigure, onHealth: doHealth,
                     }))]) ]),
 					]),
@@ -8850,6 +8791,7 @@ let marketSession = {};
                     createElement(PageHeading, { key: "heading", compact:true, title: "发现 MCP 连接器", hint: market ? `${compactCount(market.total ?? marketItems.length)} 个可用连接器` : "浏览各个目录源的连接器", actions: [
                         statsBusy && createElement("span", {key:"progress",role:"status",style:styles.hint}, "正在更新本页仓库统计…"),
                         createElement("span", { key: "coverage", style: { fontSize: 13, color: T.text3 } }, market?.counts ? `聚合 ${Object.keys(market.counts).length} 个目录源${market.deduped ? " · 已去重" : ""}` : ""),
+                        createElement(SmitheryDirectoryLink, { key: "smithery-directory" }),
                         createElement("button", { key: "sources", type: "button", style: { ...styles.textBtn, color: T.brand }, "aria-expanded": catalogDetailsOpen, onClick: () => {setCatalogDetailsOpen(false);setSourcesOpen(false)} }, "收起来源详情"),
                     ] }),
                     createElement(MarketToolbar, {
@@ -8862,14 +8804,9 @@ let marketSession = {};
                         favOnly, onFavorite: async () => { const next = !favOnly; setFavOnly(next); setMarketGroup(""); setMarketPage(0); if (next && favTotal === null) await loadFavorites(); },
                         onRefresh: () => { setMarketQuery(marketRequest.current.filters.query); return loadMarket({ refresh: true, keepPage: true }); },
                     }),
-					// 「使用量最多」 sums three counters that do not share a unit:
-					// Smithery's invocation count, Docker's pull count and this
-					// panel's own install count (`usageOf`). The cards state each
-					// number with its own label, so the sorted order needs the same
-					// caveat — otherwise the label reads as one comparable metric.
 					marketSort === "installs"
 						? createElement("div", { key: "installnote", style: styles.hint },
-							"使用量最多：Smithery 的调用次数 + Docker 的拉取次数 + 本面板的安装次数；三者单位不同，仅作热度参考。")
+                            "使用量综合 Docker 拉取次数和本面板安装次数，仅供参考。")
 						: null,
 					// The filter is a view over the loaded listing, so a favourite
 					// kept under another source (or hidden by the search box) is not

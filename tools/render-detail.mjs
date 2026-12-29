@@ -105,15 +105,15 @@ const samples = [
     expect: { links: ['官网', 'MCP 端点'], cmd: 'https://mcp.neon.com/mcp' },
   },
   {
-    name: 'smithery (repository points at its own listing)',
+    name: 'official registry (publisher website)',
     item: {
-      id: 'smithery:brave', title: 'Brave Search', source: 'smithery', author: 'brave',
+      id: 'official:brave', title: 'Brave Search', source: 'official-registry', author: 'brave',
       description: 'Web search.', transport: 'stdio',
-      install: { transport: 'stdio', command: 'npx', args: ['-y', '@smithery/cli', 'run', 'brave'] },
+      install: { transport: 'stdio', command: 'npx', args: ['-y', '@brave/brave-search-mcp-server'] },
       repository: 'https://brave.com/search/api/', installs: 87579, installsLabel: '次启动',
-      verified: true, qualifiedName: 'brave', installable: true, installed: false,
+      verified: true, installable: true, installed: false,
     },
-    expect: { links: ['主页', 'Smithery 页面'], cmd: 'npx -y @smithery/cli run brave' },
+    expect: { links: ['主页'], cmd: 'npx -y @brave/brave-search-mcp-server' },
   },
   {
     // The GitHub search source: no installer, no `/repos` enrichment entry, but

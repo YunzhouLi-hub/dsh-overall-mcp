@@ -6,11 +6,11 @@ import { readFileSync as readReleaseFile } from "node:fs";
   const manifestUrl = new URL("./package.json", import.meta.url);
   try {
     const manifest = JSON.parse(readReleaseFile(manifestUrl, "utf8"));
-    if (manifest.version !== "1.7.0") throw new Error("package.json version does not match the host");
+    if (manifest.version !== "1.7.1") throw new Error("package.json version does not match the host");
     const digest = releaseHash("sha256").update(readReleaseFile(clientUrl)).digest("hex");
-    if (digest !== "d5cca5a4cff10eb78407f0522a38734e813e0d9ee6dd1588dbf8cf25c95961b3") throw new Error("client/client.js does not match the host");
+    if (digest !== "4ebdc6bc47fbfd083750bfce45f9949753604b7cf58e3091c3128ec28f386712") throw new Error("client/client.js does not match the host");
   } catch (cause) {
-    throw new Error("dsh-overall-mcp 1.7.0: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
+    throw new Error("dsh-overall-mcp 1.7.1: 插件文件不完整或版本不一致，请用 DSH 重新安装完整插件包。原因：" + cause.message, { cause });
   }
 }
 
@@ -505,6 +505,597 @@ var SKILL_MARKET_LABELS = {
   github: "GitHub"
 };
 
+// lib/server-config.js
+var MAX_CONFIG_FIELDS = 24;
+var MAX_VALUE_CHARS = 4096;
+var MAX_ECHO_CHARS = 200;
+var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+var CONFIG_KEY = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$/;
+var UNSAFE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var RESERVED_HEADERS = /* @__PURE__ */ new Set([
+  "host",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "upgrade",
+  "te",
+  "trailer"
+]);
+var CODE_LOADING_ENV_VARS = /* @__PURE__ */ new Set([
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "PATH",
+  "COMSPEC",
+  "PATHEXT",
+  "LD_PRELOAD",
+  "LD_LIBRARY_PATH",
+  "DYLD_INSERT_LIBRARIES",
+  "DYLD_LIBRARY_PATH",
+  "BASH_ENV",
+  "ENV",
+  "SHELLOPTS",
+  "PS4",
+  "PROMPT_COMMAND",
+  "PYTHONSTARTUP",
+  "PYTHONPATH",
+  "RUBYOPT",
+  "PERL5OPT",
+  "PERL5LIB",
+  "JAVA_TOOL_OPTIONS",
+  "_JAVA_OPTIONS",
+  "JDK_JAVA_OPTIONS"
+]);
+var CREDENTIAL_SUFFIX = /(?:^|_)(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|PAT|CREDENTIALS?|AUTH|DSN|CONNECTION_STRING)$|API[_-]?KEY|ACCESS[_-]?TOKEN/i;
+var TARGET_SUFFIX = /_(?:URL|URI|ENDPOINT|HOST|BASE_URL|SERVER)$/;
+var AUTH_FAILURE = new RegExp([
+  "\\b(?:401|403)\\b",
+  "unauthori[sz]ed",
+  "\\bforbidden\\b",
+  "invalid[ _-]?(?:api[ _-]?)?(?:key|token|credential)",
+  "\\bapi[ _-]?key\\b",
+  "\\baccess[ _-]?token\\b",
+  "(?:missing|required|no|without)\\s+(?:an?\\s+)?(?:env|environment variable|credential|token|api key|secret)",
+  "authenticat\\w*",
+  "\\bcredential\\w*",
+  "\\bnot (?:logged|signed) in\\b",
+  "\u8BF7\u5148(?:\u767B\u5F55|\u914D\u7F6E|\u8BBE\u7F6E)",
+  "\u672A\u914D\u7F6E",
+  "\u7F3A\u5C11(?:\u5BC6\u94A5|\u4EE4\u724C|\u51ED\u636E|\u914D\u7F6E)"
+].join("|"), "i");
+var QUOTA_HINT = /\b(?:rate limit|quota|too many requests|\b429\b)/i;
+function firstUrl(text) {
+  const match = String(text ?? "").match(/https?:\/\/[^\s)\]"'<>]+/i);
+  return match ? capText(match[0].replace(/[.,;]+$/, ""), 300) : "";
+}
+function linkable(url) {
+  return typeof url === "string" && /^https?:\/\//i.test(url) ? capText(url.trim(), 300) : "";
+}
+function normalizeField(input, { kind = "env", origin = "manual" } = {}) {
+  const key = typeof input?.key === "string" ? input.key.trim() : "";
+  if (key === "" || UNSAFE_KEYS.has(key)) return null;
+  const requested = input?.kind ?? kind;
+  const fieldKind = requested === "header" ? "header" : requested === "config" ? "config" : "env";
+  const legal = fieldKind === "env" ? ENV_NAME.test(key) : fieldKind === "header" ? HEADER_NAME.test(key) : CONFIG_KEY.test(key);
+  if (!legal) return null;
+  if (fieldKind === "header" && RESERVED_HEADERS.has(key.toLowerCase())) return null;
+  const help = typeof input?.help === "string" ? input.help.trim() : "";
+  const declared = input?.declared === true;
+  const suggested = input?.default;
+  const defaultValue = typeof suggested === "string" ? suggested : typeof suggested === "number" || typeof suggested === "boolean" ? String(suggested) : "";
+  const choices = Array.isArray(input?.choices) ? input.choices.filter((choice) => typeof choice === "string" || typeof choice === "number").map(String) : [];
+  return {
+    key,
+    kind: fieldKind,
+    // The label is the key unless the catalogue published a human sentence; the
+    // description goes in `help` either way, because a form field whose only
+    // label is `GH_TOKEN` still needs to say what a GH_TOKEN is.
+    label: typeof input?.label === "string" && input.label.trim() !== "" ? input.label.trim() : key,
+    ...help === "" ? {} : { help: capText(help, 400) },
+    required: input?.required === true,
+    secret: input?.secret === true || CREDENTIAL_SUFFIX.test(key),
+    origin: typeof input?.origin === "string" && input.origin !== "" ? input.origin : origin,
+    // 「必填」may only come from a published declaration. `declared` records that
+    // this field did, so the panel can tell 「发布方要求的」 from 「从命令行猜的」 —
+    // an undeclared key is never marked required, and the form says so instead of
+    // pretending a guess is a requirement.
+    ...declared ? { declared: true } : {},
+    ...defaultValue === "" ? {} : { default: capText(defaultValue, 200) },
+    ...choices.length === 0 ? {} : { choices: choices.slice(0, 40) },
+    // Where to go get it: an explicit link wins, otherwise the first URL the
+    // description itself mentions (that is where publishers put it).
+    ...(() => {
+      const helpUrl = linkable(input?.helpUrl) || firstUrl(help);
+      return helpUrl === "" ? {} : { helpUrl };
+    })(),
+    // Where the requirement came from — the endpoint's own authorization
+    // metadata, when the 401 named one.
+    ...linkable(input?.resourceUrl) === "" ? {} : { resourceUrl: linkable(input?.resourceUrl) },
+    // A measured OAuth requirement: the endpoint named an authorization server,
+    // so the form must not present its metadata document as a place to get a key.
+    ...input?.oauth === true ? { oauth: true } : {}
+  };
+}
+function capText(text, max) {
+  const trimmed = String(text ?? "").trim();
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, Math.max(0, max - 1))}\u2026`;
+}
+function redactEchoValue(raw) {
+  const str = String(raw ?? "");
+  if (str === "") return "";
+  const noUserInfo = str.replace(/(https?:\/\/)([^:\s/@]+):([^@\s/]+)@/g, "$1$2:\u2022\u2022\u2022\u2022@");
+  const noQuerySecret = noUserInfo.replace(/([?&](?:api[ _-]?key|(?:access[ _-]?)?token|secret|password|passwd|auth|credential)=)[^&#\s]*/gi, "$1\u2022\u2022\u2022\u2022");
+  return capText(noQuerySecret, MAX_ECHO_CHARS);
+}
+function dedupe(fields) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const field of fields) {
+    const id = field.kind + ":" + (field.kind === "header" ? field.key.toLowerCase() : field.key);
+    const existing = byId.get(id);
+    if (existing) {
+      existing.required ||= field.required === true;
+      existing.secret ||= field.secret === true;
+      continue;
+    }
+    if (byId.size < MAX_CONFIG_FIELDS) byId.set(id, { ...field });
+  }
+  return [...byId.values()];
+}
+function officialFields(item) {
+  const raw = item?.raw;
+  if (!raw || typeof raw !== "object") return null;
+  const fields = [];
+  for (const pkg of Array.isArray(raw.packages) ? raw.packages : []) {
+    const vars = Array.isArray(pkg?.environmentVariables) ? pkg.environmentVariables : Array.isArray(pkg?.environment_variables) ? pkg.environment_variables : [];
+    for (const variable of vars) {
+      const field = normalizeField({
+        key: variable?.name,
+        label: variable?.name,
+        help: variable?.description,
+        required: (variable?.isRequired ?? variable?.is_required) === true,
+        secret: variable?.isSecret ?? variable?.is_secret,
+        default: variable?.default,
+        choices: variable?.choices,
+        declared: true,
+        origin: "official"
+      }, { kind: "env", origin: "official" });
+      if (field) fields.push(field);
+    }
+  }
+  for (const remote of Array.isArray(raw.remotes) ? raw.remotes : []) {
+    for (const header of Array.isArray(remote?.headers) ? remote.headers : []) {
+      const field = normalizeField({
+        key: typeof header === "string" ? header : header?.name,
+        label: typeof header === "string" ? header : header?.name,
+        help: typeof header === "string" ? "" : header?.description,
+        required: typeof header === "object" && (header?.isRequired ?? header?.is_required) === true,
+        secret: typeof header === "object" && (header?.isSecret ?? header?.is_secret) !== false,
+        declared: true,
+        origin: "official"
+      }, { kind: "header", origin: "official" });
+      if (field) fields.push(field);
+    }
+  }
+  return fields.length ? { fields: dedupe(fields), origin: "official" } : null;
+}
+function argFields(entry) {
+  const args = (Array.isArray(entry?.args) ? entry.args : []).map((a) => String(a));
+  const command = typeof entry?.command === "string" ? entry.command : "";
+  const url = typeof entry?.url === "string" ? entry.url : "";
+  const found = [];
+  const add = (key, { secret } = {}) => {
+    const isSecret = secret ?? secretLooking(key);
+    const isRequired = false;
+    const field = normalizeField({ key, label: key, origin: "args", secret: isSecret, required: isRequired }, { kind: "env", origin: "args" });
+    if (field) found.push(field);
+  };
+  const secretLooking = (name2) => CREDENTIAL_SUFFIX.test(name2);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    let envToken = null;
+    const longMatch = arg.match(/^(?:--environment|--env)(?:=(.*)|$)/);
+    if (longMatch) {
+      envToken = longMatch[1] !== void 0 ? longMatch[1] : args[i + 1] ?? "";
+    } else {
+      const shortMatch = arg.match(/^-e(?:=(.*)|(?=[A-Z_])(.*)|$)/);
+      if (shortMatch) {
+        envToken = shortMatch[1] ?? shortMatch[2] ?? (args[i + 1] ?? "");
+      }
+    }
+    if (envToken !== null) {
+      const name2 = envToken.split("=")[0].trim();
+      if (name2 !== "" && ENV_NAME.test(name2)) {
+        add(name2, { secret: secretLooking(name2) });
+      }
+    }
+    for (const token of arg.match(/\b[A-Z][A-Z0-9_]{3,}\b/g) ?? []) {
+      if (CREDENTIAL_SUFFIX.test(token) || TARGET_SUFFIX.test(token)) {
+        add(token, { secret: CREDENTIAL_SUFFIX.test(token) });
+      }
+    }
+    for (const match of arg.matchAll(/\$\{([A-Z][A-Z0-9_]*)\}|\$([A-Z][A-Z0-9_]*)|(?<![A-Za-z0-9_$])\{([A-Z][A-Z0-9_]*)\}/g)) {
+      const name2 = match[1] ?? match[2] ?? match[3];
+      if (name2) add(name2, { secret: secretLooking(name2) });
+    }
+  }
+  for (const text of [command, url]) {
+    for (const match of String(text).matchAll(/\$\{([A-Z][A-Z0-9_]*)\}|\$([A-Z][A-Z0-9_]*)|(?<![A-Za-z0-9_$])\{([A-Z][A-Z0-9_]*)\}/g)) {
+      const name2 = match[1] ?? match[2] ?? match[3];
+      if (name2) add(name2, { secret: secretLooking(name2) });
+    }
+  }
+  return found.length ? { fields: dedupe(found), origin: "args" } : null;
+}
+function remoteFields(entry) {
+  if (entry?.transport !== "streamable-http" && entry?.transport !== "sse") return null;
+  if (entry?.authDemand?.required !== true) return null;
+  const field = normalizeField({
+    key: "Authorization",
+    kind: "header",
+    label: "Authorization",
+    help: "\u7AEF\u70B9\u56DE\u4E86 401\uFF1A\u6309\u5B83\u7684\u6587\u6863\u8981\u6C42\u7684\u683C\u5F0F\u586B\uFF08\u591A\u6570\u662F `Bearer <\u4EE4\u724C>`\uFF09\u3002",
+    required: true,
+    secret: true,
+    origin: "observed"
+  }, { kind: "header", origin: "observed" });
+  return field ? { fields: [field], origin: "observed" } : null;
+}
+function configSpecFor(item, entry) {
+  if (isSmitheryCli(entry)) {
+    const declared = smitheryFieldsOf(entry);
+    return { fields: declared, origin: "smithery", via: "cli-json", flag: "--config" };
+  }
+  const sources = [officialFields(item), argFields(entry), remoteFields(entry)].filter(Boolean);
+  if (sources.length === 0) return null;
+  const rank = { official: 3, args: 2, manual: 1 };
+  const fields = dedupe(sources.flatMap((source) => source.fields));
+  const origin = sources.map((source) => source.origin).sort((a, b) => (rank[b] ?? 0) - (rank[a] ?? 0))[0];
+  return { fields, origin };
+}
+function isSmitheryCli(entry) {
+  const args = Array.isArray(entry?.args) ? entry.args : [];
+  const command = String(entry?.command ?? "").split(/[\\/]/).pop();
+  const run = args.indexOf("run");
+  if (run < 0) return false;
+  return /^smithery(?:\.cmd|\.exe)?$/i.test(command) || args.slice(0, run).some((arg) => /^(?:--package=)?@smithery\/cli(?:@[^\s]+)?$/i.test(arg));
+}
+function retiredEndpoint(value) {
+  if (typeof value !== "string" || !/^\s*https?:/i.test(value)) return false;
+  const host = URL.parse(value)?.hostname.replace(/\.$/, "");
+  if (!host) return false;
+  return host === "run.tools" || host.endsWith(".run.tools") || ["server.smithery.ai", "registry.smithery.ai", "api.smithery.ai"].includes(host);
+}
+function smitheryDependency(entry) {
+  if (isSmitheryCli(entry)) return "cli";
+  if (retiredEndpoint(entry?.url)) return "proxy";
+  if (Array.isArray(entry?.args) && entry.args.some(retiredEndpoint)) return "proxy";
+  return void 0;
+}
+function retiredSmitheryItem(item) {
+  return item?.source === "smithery" || item?.source === "catalog:smithery" || typeof item?.id === "string" && item.id.startsWith("smithery:") || Boolean(smitheryDependency(item?.install));
+}
+function smitheryFieldsOf(entry) {
+  const schema = entry?.config?.schema;
+  if (!schema || typeof schema !== "object") return [];
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+  const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+  return dedupe(Object.entries(properties).map(([key, property]) => normalizeField({
+    key,
+    kind: "config",
+    label: typeof property?.title === "string" ? property.title : "",
+    help: typeof property?.description === "string" ? property.description : "",
+    required: required.has(key),
+    // `format: password` is the schema saying so outright; a credential-shaped
+    // key is the fallback (a published schema is not required to say it twice).
+    secret: property?.format === "password" ? true : void 0,
+    // A Smithery `configSchema` is a declaration like any other: it is the
+    // server's own publisher saying which keys exist and which are required.
+    // Without this flag the sheet would label `braveApiKey` 「来源未声明」 —
+    // the one thing it is not.
+    declared: true,
+    default: property?.default,
+    choices: property?.enum,
+    origin: "smithery"
+  }, { kind: "config" })).filter(Boolean));
+}
+function specOf(entry) {
+  const stored = entry?.config;
+  if (stored && Array.isArray(stored.fields)) {
+    const fields = dedupe(stored.fields.map((field) => normalizeField(field, { kind: field?.kind ?? "env" })).filter(Boolean));
+    if (fields.length > 0) {
+      const channel = stored.via === "cli-json" ? { via: "cli-json", flag: typeof stored.flag === "string" ? stored.flag : "--config" } : {};
+      return { fields, origin: typeof stored.origin === "string" ? stored.origin : "manual", ...channel };
+    }
+  }
+  return configSpecFor(null, entry);
+}
+function channelOf(entry) {
+  const spec = specOf(entry);
+  if (spec?.via === "cli-json" || isSmitheryCli(entry)) return "cli-json";
+  if ((spec?.fields ?? []).some((field) => field.kind === "header")) return "header";
+  return "env";
+}
+function composeMountArgs(entry) {
+  const spec = specOf(entry);
+  if (spec?.via !== "cli-json") return [];
+  const flag = spec.flag ?? "--config";
+  const args = Array.isArray(entry?.args) ? entry.args.map((arg) => String(arg)) : [];
+  if (args.includes(flag)) return [];
+  const values = entry?.configValues;
+  if (!values || typeof values !== "object") return [];
+  const picked = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value !== "string" || value === "" || !CONFIG_KEY.test(key) || UNSAFE_KEYS.has(key)) continue;
+    picked[key] = value;
+  }
+  if (Object.keys(picked).length === 0) return [];
+  return [flag, JSON.stringify(picked)];
+}
+function styleEnv(entry) {
+  const bag = entry?.env;
+  if (!bag || typeof bag !== "object") return {};
+  const picked = {};
+  for (const [key, value] of Object.entries(bag)) {
+    if (typeof value !== "string" || value === "" || !ENV_NAME.test(key) || UNSAFE_KEYS.has(key)) continue;
+    picked[key] = value;
+  }
+  return picked;
+}
+function imageIndex(args) {
+  if (args[0] !== "run") return args.length;
+  const valued = /* @__PURE__ */ new Set([
+    "-e",
+    "--env",
+    "--env-file",
+    "-v",
+    "--volume",
+    "-p",
+    "--publish",
+    "--name",
+    "--network",
+    "--net",
+    "--entrypoint",
+    "-u",
+    "--user",
+    "-w",
+    "--workdir",
+    "--mount",
+    "--label",
+    "-l",
+    "--platform",
+    "--add-host",
+    "--restart",
+    "-m",
+    "--memory",
+    "--memory-swap",
+    "--memory-reservation",
+    "--cpus",
+    "--cpu-shares",
+    "-c",
+    "--cpuset-cpus",
+    "--cpuset-mems",
+    "--cpu-period",
+    "--cpu-quota",
+    "--cpu-rt-period",
+    "--cpu-rt-runtime",
+    "--device",
+    "--device-cgroup-rule",
+    "--cap-add",
+    "--cap-drop",
+    "--security-opt",
+    "--group-add",
+    "--sysctl",
+    "--ulimit",
+    "--oom-score-adj",
+    "--pids-limit",
+    "--log-driver",
+    "--log-opt",
+    "--tmpfs",
+    "--shm-size",
+    "--stop-signal",
+    "--stop-timeout",
+    "--runtime",
+    "--userns",
+    "--uts",
+    "--cgroupns",
+    "--cidfile",
+    "--label-file",
+    "--link",
+    "--expose",
+    "--health-cmd",
+    "--health-interval",
+    "--health-retries",
+    "--health-timeout",
+    "--health-start-period",
+    "--gpus",
+    "--hostname",
+    "-h",
+    "--domainname",
+    "--dns",
+    "--dns-search",
+    "--dns-option",
+    "--ipc",
+    "--pid",
+    "--ip",
+    "--ip6",
+    "--mac-address",
+    "--network-alias",
+    "--volumes-from",
+    "--attach",
+    "-a",
+    "--detach-keys",
+    "--blkio-weight",
+    "--pull",
+    "--isolation",
+    "--storage-opt",
+    "--annotation"
+  ]);
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i];
+    if (valued.has(arg)) {
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("-") && arg.includes("=")) continue;
+    if (arg.startsWith("-")) continue;
+    return i;
+  }
+  return args.length;
+}
+function mountArgv(entry) {
+  const args = (Array.isArray(entry?.args) ? entry.args : []).map((arg) => String(arg));
+  const extra = composeMountArgs(entry);
+  if (entry?.command !== "docker") return [...args, ...extra];
+  const env = styleEnv(entry);
+  const flags = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
+  if (flags.length === 0) return [...args, ...extra];
+  const at = imageIndex(args);
+  return [...args.slice(0, at), ...flags, ...args.slice(at), ...extra];
+}
+function storedField(entry, field) {
+  const bag = field.kind === "header" ? entry?.headers : field.kind === "config" ? entry?.configValues : entry?.env;
+  const keys = bag && typeof bag === "object" ? field.kind === "header" ? Object.keys(bag).filter((key) => key.toLowerCase() === field.key.toLowerCase()) : [field.key] : [];
+  const issue2 = field.kind === "header" && new Set(keys.map((key) => bag[key])).size > 1 ? `\u8BF7\u6C42\u5934 ${field.key} \u5B58\u5728\u5927\u5C0F\u5199\u91CD\u590D\u4E14\u503C\u51B2\u7A81\uFF0C\u8BF7\u6E05\u9664\u6216\u66FF\u6362\u540E\u91CD\u65B0\u914D\u7F6E` : "";
+  const value = !issue2 && keys.length ? bag[keys[0]] : void 0;
+  return { value: typeof value === "string" ? value : "", issue: issue2, hasValue: keys.some((key) => typeof bag[key] === "string" && bag[key].trim() !== "") };
+}
+function fieldGaps(spec, entry) {
+  const missing = [];
+  const pending = [];
+  const conflicts = [];
+  for (const field of spec?.fields ?? []) {
+    const { value, issue: issue2 } = storedField(entry, field);
+    if (issue2) {
+      conflicts.push({ key: field.key, kind: field.kind, reason: issue2 });
+      missing.push(field.key);
+      continue;
+    }
+    if (value.trim() !== "") continue;
+    if (field.required) missing.push(field.key);
+    else pending.push(field.key);
+  }
+  return { missing, pending, ...conflicts.length ? { conflicts } : {} };
+}
+function maskedFields(spec, entry) {
+  if (!spec || !Array.isArray(spec.fields) || spec.fields.length === 0) return null;
+  const gaps = fieldGaps(spec, entry);
+  return {
+    origin: spec.origin ?? "manual",
+    missing: gaps.missing,
+    pending: gaps.pending,
+    ...gaps.conflicts ? { conflicts: gaps.conflicts } : {},
+    fields: spec.fields.map((field) => {
+      const { value, issue: issue2, hasValue } = storedField(entry, field);
+      const secret = field.secret === true || CREDENTIAL_SUFFIX.test(field.key);
+      return {
+        key: field.key,
+        kind: field.kind,
+        label: field.label,
+        ...field.help || issue2 ? { help: [issue2, field.help].filter(Boolean).join("\uFF1B") } : {},
+        ...issue2 ? { issue: issue2 } : {},
+        // The two links a form needs when it asks for a credential: where to
+        // obtain one, and (for a measured 401) what the endpoint's own
+        // authorization metadata says. A row written before this field existed
+        // still gets the link: the publisher's own sentence names the page, and
+        // only *declared* text is mined that way — an error message's URL is
+        // evidence, not a signup page.
+        ...(() => {
+          const helpUrl = field.helpUrl || (field.declared === true ? firstUrl(field.help) : "");
+          return helpUrl ? { helpUrl } : {};
+        })(),
+        // An OAuth-gated endpoint's metadata document is machine JSON, not a
+        // place a credential comes from — it is never offered as a link.
+        ...field.oauth === true ? { oauth: true } : {},
+        ...field.resourceUrl && field.oauth !== true ? { resourceUrl: field.resourceUrl } : {},
+        required: field.required === true,
+        secret,
+        // Only present when the publisher declared this field, so the form can
+        // label an inferred key 「来源未声明」 instead of asserting a rule nobody
+        // published.
+        ...field.declared === true ? { declared: true } : {},
+        ...field.default ? { default: field.default } : {},
+        ...Array.isArray(field.choices) && field.choices.length ? { choices: field.choices } : {},
+        hasValue,
+        value: secret ? hasValue ? "\u2022\u2022\u2022\u2022" : "" : redactEchoValue(value)
+      };
+    })
+  };
+}
+function applyValues(entry, values = {}, { actor = "user" } = {}) {
+  const changed = [];
+  const rejected = [];
+  const target = (kind) => {
+    if (kind === "header") {
+      if (!entry.headers || typeof entry.headers !== "object") entry.headers = {};
+      return entry.headers;
+    }
+    if (kind === "config") {
+      if (!entry.configValues || typeof entry.configValues !== "object") entry.configValues = {};
+      return entry.configValues;
+    }
+    if (!entry.env || typeof entry.env !== "object") entry.env = {};
+    return entry.env;
+  };
+  const kinds = [["env", values?.env], ["header", values?.headers], ["config", values?.config]];
+  for (const [kind, bag] of kinds) {
+    if (!bag || typeof bag !== "object") continue;
+    for (const [rawKey, rawValue] of Object.entries(bag)) {
+      const key = String(rawKey).trim();
+      const pattern = kind === "env" ? ENV_NAME : kind === "header" ? HEADER_NAME : CONFIG_KEY;
+      if (!pattern.test(key) || UNSAFE_KEYS.has(key)) {
+        const what = kind === "env" ? "\u73AF\u5883\u53D8\u91CF\u540D" : kind === "header" ? "\u8BF7\u6C42\u5934\u540D" : "\u914D\u7F6E\u9879\u540D";
+        rejected.push({ key, kind, reason: `\u4E0D\u662F\u5408\u6CD5\u7684${what}` });
+        continue;
+      }
+      if (kind === "header" && RESERVED_HEADERS.has(key.toLowerCase())) {
+        rejected.push({ key, kind, reason: "\u4F20\u8F93\u5C42\u4FDD\u7559\u8BF7\u6C42\u5934\u7981\u6B62\u914D\u7F6E" });
+        continue;
+      }
+      if (actor === "model" && CODE_LOADING_ENV_VARS.has(key.toUpperCase())) {
+        rejected.push({ key, kind, reason: "\u8BE5\u540D\u79F0\u53EF\u80FD\u5BFC\u81F4\u4EE3\u7801\u6267\u884C\uFF0C\u7981\u6B62\u6A21\u578B\u8C03\u7528\u914D\u7F6E" });
+        continue;
+      }
+      const value = typeof rawValue === "string" ? rawValue : rawValue == null ? "" : String(rawValue);
+      if (kind === "header" && /[\r\n]/.test(value)) {
+        rejected.push({ key, kind, reason: "\u8BF7\u6C42\u5934\u7684\u503C\u4E0D\u80FD\u542B\u6362\u884C" });
+        continue;
+      }
+      const store = target(kind);
+      const trimmed = value.trim();
+      const storedKeys = kind === "header" ? Object.keys(store).filter((name2) => name2.toLowerCase() === key.toLowerCase()) : Object.prototype.hasOwnProperty.call(store, key) ? [key] : [];
+      if (trimmed === "") {
+        if (storedKeys.length) {
+          for (const storedKey of storedKeys) delete store[storedKey];
+          changed.push({ key, kind, action: "cleared" });
+        }
+        continue;
+      }
+      const isTruncated = trimmed.length > MAX_VALUE_CHARS;
+      const capped = isTruncated ? trimmed.slice(0, MAX_VALUE_CHARS) : trimmed;
+      const prefixed = kind === "header" && key.toLowerCase() === "authorization" && entry?.authDemand?.scheme === "bearer" && !/^[A-Za-z][A-Za-z0-9_-]*\s+\S/.test(capped) ? `Bearer ${capped}` : capped;
+      if (storedKeys.length === 1 && store[key] === prefixed) continue;
+      for (const storedKey of storedKeys) delete store[storedKey];
+      store[key] = prefixed;
+      changed.push({ key, kind, action: prefixed !== capped ? "prefixed" : isTruncated ? "truncated" : "set" });
+    }
+  }
+  return { changed, rejected };
+}
+function looksLikeCredentialFailure(errorText) {
+  const text = String(errorText ?? "");
+  if (text.trim() === "") return false;
+  if (!AUTH_FAILURE.test(text)) return false;
+  if (QUOTA_HINT.test(text) && !/unauthori[sz]ed|authenticat|credential|api[ _-]?key|请先|未配置/i.test(text)) return false;
+  return true;
+}
+function configState(spec, entry) {
+  if (!spec || !Array.isArray(spec.fields) || spec.fields.length === 0) return null;
+  const gaps = fieldGaps(spec, entry);
+  if (gaps.missing.length === 0 && gaps.pending.length === 0) return { needs: false, missing: [], pending: [] };
+  return { needs: gaps.missing.length > 0, missing: gaps.missing, pending: gaps.pending, ...gaps.conflicts ? { conflicts: gaps.conflicts } : {} };
+}
+
 // lib/market-cache.js
 var CATALOG_TTL = 6 * 60 * 6e4;
 var SNAPSHOT_VERSION = 2;
@@ -612,7 +1203,25 @@ function createMarketCache(dir, kind, emit2) {
     } catch (cause) {
       failure(action === "migrate" ? "\u8FC1\u79FB" : "\u5199\u5165", cause);
       await fs2.rm(tmp, { force: true });
+      if (action === "retire-smithery") throw cause;
     }
+  }
+  async function migrateMcp(snapshot) {
+    const entries = [];
+    let removed = 0;
+    for (const [source, row] of snapshot.entries) {
+      if (source === "smithery") {
+        removed += row.items.length;
+        continue;
+      }
+      const items = row.items.filter((item) => !retiredSmitheryItem(item));
+      removed += row.items.length - items.length;
+      entries.push([source, { ...row, items }]);
+    }
+    if (!removed && entries.length === snapshot.entries.length) return snapshot;
+    const migrated = await persist({ ...snapshot, entries, total: void 0 }, snapshot.at, "retire-smithery");
+    emit2({ kind: "market-cache", market: "mcp", action: "retired-source", source: "smithery", removed });
+    return migrated;
   }
   async function info() {
     try {
@@ -652,14 +1261,18 @@ function createMarketCache(dir, kind, emit2) {
             }
             emit2({ kind: "market-cache", market: kind, action: "invalidate", reason: "\u65E7\u7248\u5FEB\u7167\u672A\u533A\u5206\u4ED3\u5E93\u53EF\u89C1\u6027" });
             if (kind === "skill") return null;
-            return {
+            return migrateMcp({
               ...old,
               total: void 0,
               githubStamp: void 0,
               entries: old.entries.filter(([source]) => source !== "github-mcp")
-            };
+            });
           }
           const snapshot = validate(kind, parsed);
+          if (kind === "mcp") {
+            emit2({ kind: "market-cache", market: kind, action: "read", atMs: snapshot.at });
+            return migrateMcp(snapshot);
+          }
           if (kind === "skill" && !snapshot.rebuild) {
             const samples = new Map(snapshot.entries);
             for (const source of snapshot.page.sources) {
@@ -1031,7 +1644,7 @@ function redactUrl(raw) {
     return redactSecrets(text);
   }
 }
-function capText(text, max = ERROR_MAX_CHARS) {
+function capText2(text, max = ERROR_MAX_CHARS) {
   const trimmed = String(text ?? "").trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, Math.max(0, max - 1))}\u2026`;
@@ -1050,7 +1663,7 @@ function diagnosisFactsOf({ item = null, entry = null, error = "" } = {}) {
     homepage: String(item?.homepage ?? ""),
     version: String(item?.version ?? ""),
     category: String(item?.category ?? ""),
-    error: capText(redactSecrets(error), ERROR_MAX_CHARS)
+    error: capText2(redactSecrets(error), ERROR_MAX_CHARS)
   };
 }
 function buildDiagnosisPrompt(facts) {
@@ -1073,7 +1686,7 @@ function buildDiagnosisPrompt(facts) {
 }
 function diagnosisTextOf(blocks) {
   const parts = (Array.isArray(blocks) ? blocks : []).filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text.trim()).filter((text) => text !== "");
-  return capText(parts.join("\n\n"), DIAGNOSIS_MAX_CHARS);
+  return capText2(parts.join("\n\n"), DIAGNOSIS_MAX_CHARS);
 }
 
 // lib/events.js
@@ -1640,579 +2253,6 @@ async function resolveGithubAuthImpl({
   return remember(status, nextActive, status.error ? Math.min(ttlMs, 6e4) : ttlMs);
 }
 
-// lib/server-config.js
-var MAX_CONFIG_FIELDS = 24;
-var MAX_VALUE_CHARS = 4096;
-var MAX_ECHO_CHARS = 200;
-var ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-var HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-var CONFIG_KEY = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,63}$/;
-var UNSAFE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
-var RESERVED_HEADERS = /* @__PURE__ */ new Set([
-  "host",
-  "content-length",
-  "transfer-encoding",
-  "connection",
-  "upgrade",
-  "te",
-  "trailer"
-]);
-var CODE_LOADING_ENV_VARS = /* @__PURE__ */ new Set([
-  "NODE_OPTIONS",
-  "NODE_PATH",
-  "PATH",
-  "COMSPEC",
-  "PATHEXT",
-  "LD_PRELOAD",
-  "LD_LIBRARY_PATH",
-  "DYLD_INSERT_LIBRARIES",
-  "DYLD_LIBRARY_PATH",
-  "BASH_ENV",
-  "ENV",
-  "SHELLOPTS",
-  "PS4",
-  "PROMPT_COMMAND",
-  "PYTHONSTARTUP",
-  "PYTHONPATH",
-  "RUBYOPT",
-  "PERL5OPT",
-  "PERL5LIB",
-  "JAVA_TOOL_OPTIONS",
-  "_JAVA_OPTIONS",
-  "JDK_JAVA_OPTIONS"
-]);
-var CREDENTIAL_SUFFIX = /(?:^|_)(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|PAT|CREDENTIALS?|AUTH|DSN|CONNECTION_STRING)$|API[_-]?KEY|ACCESS[_-]?TOKEN/i;
-var TARGET_SUFFIX = /_(?:URL|URI|ENDPOINT|HOST|BASE_URL|SERVER)$/;
-var AUTH_FAILURE = new RegExp([
-  "\\b(?:401|403)\\b",
-  "unauthori[sz]ed",
-  "\\bforbidden\\b",
-  "invalid[ _-]?(?:api[ _-]?)?(?:key|token|credential)",
-  "\\bapi[ _-]?key\\b",
-  "\\baccess[ _-]?token\\b",
-  "(?:missing|required|no|without)\\s+(?:an?\\s+)?(?:env|environment variable|credential|token|api key|secret)",
-  "authenticat\\w*",
-  "\\bcredential\\w*",
-  "\\bnot (?:logged|signed) in\\b",
-  "\u8BF7\u5148(?:\u767B\u5F55|\u914D\u7F6E|\u8BBE\u7F6E)",
-  "\u672A\u914D\u7F6E",
-  "\u7F3A\u5C11(?:\u5BC6\u94A5|\u4EE4\u724C|\u51ED\u636E|\u914D\u7F6E)"
-].join("|"), "i");
-var QUOTA_HINT = /\b(?:rate limit|quota|too many requests|\b429\b)/i;
-function firstUrl(text) {
-  const match = String(text ?? "").match(/https?:\/\/[^\s)\]"'<>]+/i);
-  return match ? capText2(match[0].replace(/[.,;]+$/, ""), 300) : "";
-}
-function linkable(url) {
-  return typeof url === "string" && /^https?:\/\//i.test(url) ? capText2(url.trim(), 300) : "";
-}
-function normalizeField(input, { kind = "env", origin = "manual" } = {}) {
-  const key = typeof input?.key === "string" ? input.key.trim() : "";
-  if (key === "" || UNSAFE_KEYS.has(key)) return null;
-  const requested = input?.kind ?? kind;
-  const fieldKind = requested === "header" ? "header" : requested === "config" ? "config" : "env";
-  const legal = fieldKind === "env" ? ENV_NAME.test(key) : fieldKind === "header" ? HEADER_NAME.test(key) : CONFIG_KEY.test(key);
-  if (!legal) return null;
-  if (fieldKind === "header" && RESERVED_HEADERS.has(key.toLowerCase())) return null;
-  const help = typeof input?.help === "string" ? input.help.trim() : "";
-  const declared = input?.declared === true;
-  const suggested = input?.default;
-  const defaultValue = typeof suggested === "string" ? suggested : typeof suggested === "number" || typeof suggested === "boolean" ? String(suggested) : "";
-  const choices = Array.isArray(input?.choices) ? input.choices.filter((choice) => typeof choice === "string" || typeof choice === "number").map(String) : [];
-  return {
-    key,
-    kind: fieldKind,
-    // The label is the key unless the catalogue published a human sentence; the
-    // description goes in `help` either way, because a form field whose only
-    // label is `GH_TOKEN` still needs to say what a GH_TOKEN is.
-    label: typeof input?.label === "string" && input.label.trim() !== "" ? input.label.trim() : key,
-    ...help === "" ? {} : { help: capText2(help, 400) },
-    required: input?.required === true,
-    secret: input?.secret === true || CREDENTIAL_SUFFIX.test(key),
-    origin: typeof input?.origin === "string" && input.origin !== "" ? input.origin : origin,
-    // 「必填」may only come from a published declaration. `declared` records that
-    // this field did, so the panel can tell 「发布方要求的」 from 「从命令行猜的」 —
-    // an undeclared key is never marked required, and the form says so instead of
-    // pretending a guess is a requirement.
-    ...declared ? { declared: true } : {},
-    ...defaultValue === "" ? {} : { default: capText2(defaultValue, 200) },
-    ...choices.length === 0 ? {} : { choices: choices.slice(0, 40) },
-    // Where to go get it: an explicit link wins, otherwise the first URL the
-    // description itself mentions (that is where publishers put it).
-    ...(() => {
-      const helpUrl = linkable(input?.helpUrl) || firstUrl(help);
-      return helpUrl === "" ? {} : { helpUrl };
-    })(),
-    // Where the requirement came from — the endpoint's own authorization
-    // metadata, when the 401 named one.
-    ...linkable(input?.resourceUrl) === "" ? {} : { resourceUrl: linkable(input?.resourceUrl) },
-    // A measured OAuth requirement: the endpoint named an authorization server,
-    // so the form must not present its metadata document as a place to get a key.
-    ...input?.oauth === true ? { oauth: true } : {}
-  };
-}
-function capText2(text, max) {
-  const trimmed = String(text ?? "").trim();
-  if (trimmed.length <= max) return trimmed;
-  return `${trimmed.slice(0, Math.max(0, max - 1))}\u2026`;
-}
-function redactEchoValue(raw) {
-  const str = String(raw ?? "");
-  if (str === "") return "";
-  const noUserInfo = str.replace(/(https?:\/\/)([^:\s/@]+):([^@\s/]+)@/g, "$1$2:\u2022\u2022\u2022\u2022@");
-  const noQuerySecret = noUserInfo.replace(/([?&](?:api[ _-]?key|(?:access[ _-]?)?token|secret|password|passwd|auth|credential)=)[^&#\s]*/gi, "$1\u2022\u2022\u2022\u2022");
-  return capText2(noQuerySecret, MAX_ECHO_CHARS);
-}
-function dedupe(fields) {
-  const byId = /* @__PURE__ */ new Map();
-  for (const field of fields) {
-    const id = field.kind + ":" + (field.kind === "header" ? field.key.toLowerCase() : field.key);
-    const existing = byId.get(id);
-    if (existing) {
-      existing.required ||= field.required === true;
-      existing.secret ||= field.secret === true;
-      continue;
-    }
-    if (byId.size < MAX_CONFIG_FIELDS) byId.set(id, { ...field });
-  }
-  return [...byId.values()];
-}
-function officialFields(item) {
-  const raw = item?.raw;
-  if (!raw || typeof raw !== "object") return null;
-  const fields = [];
-  for (const pkg of Array.isArray(raw.packages) ? raw.packages : []) {
-    const vars = Array.isArray(pkg?.environmentVariables) ? pkg.environmentVariables : Array.isArray(pkg?.environment_variables) ? pkg.environment_variables : [];
-    for (const variable of vars) {
-      const field = normalizeField({
-        key: variable?.name,
-        label: variable?.name,
-        help: variable?.description,
-        required: (variable?.isRequired ?? variable?.is_required) === true,
-        secret: variable?.isSecret ?? variable?.is_secret,
-        default: variable?.default,
-        choices: variable?.choices,
-        declared: true,
-        origin: "official"
-      }, { kind: "env", origin: "official" });
-      if (field) fields.push(field);
-    }
-  }
-  for (const remote of Array.isArray(raw.remotes) ? raw.remotes : []) {
-    for (const header of Array.isArray(remote?.headers) ? remote.headers : []) {
-      const field = normalizeField({
-        key: typeof header === "string" ? header : header?.name,
-        label: typeof header === "string" ? header : header?.name,
-        help: typeof header === "string" ? "" : header?.description,
-        required: typeof header === "object" && (header?.isRequired ?? header?.is_required) === true,
-        secret: typeof header === "object" && (header?.isSecret ?? header?.is_secret) !== false,
-        declared: true,
-        origin: "official"
-      }, { kind: "header", origin: "official" });
-      if (field) fields.push(field);
-    }
-  }
-  return fields.length ? { fields: dedupe(fields), origin: "official" } : null;
-}
-function argFields(entry) {
-  const args = (Array.isArray(entry?.args) ? entry.args : []).map((a) => String(a));
-  const command = typeof entry?.command === "string" ? entry.command : "";
-  const url = typeof entry?.url === "string" ? entry.url : "";
-  const found = [];
-  const add = (key, { secret } = {}) => {
-    const isSecret = secret ?? secretLooking(key);
-    const isRequired = false;
-    const field = normalizeField({ key, label: key, origin: "args", secret: isSecret, required: isRequired }, { kind: "env", origin: "args" });
-    if (field) found.push(field);
-  };
-  const secretLooking = (name2) => CREDENTIAL_SUFFIX.test(name2);
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i];
-    let envToken = null;
-    const longMatch = arg.match(/^(?:--environment|--env)(?:=(.*)|$)/);
-    if (longMatch) {
-      envToken = longMatch[1] !== void 0 ? longMatch[1] : args[i + 1] ?? "";
-    } else {
-      const shortMatch = arg.match(/^-e(?:=(.*)|(?=[A-Z_])(.*)|$)/);
-      if (shortMatch) {
-        envToken = shortMatch[1] ?? shortMatch[2] ?? (args[i + 1] ?? "");
-      }
-    }
-    if (envToken !== null) {
-      const name2 = envToken.split("=")[0].trim();
-      if (name2 !== "" && ENV_NAME.test(name2)) {
-        add(name2, { secret: secretLooking(name2) });
-      }
-    }
-    for (const token of arg.match(/\b[A-Z][A-Z0-9_]{3,}\b/g) ?? []) {
-      if (CREDENTIAL_SUFFIX.test(token) || TARGET_SUFFIX.test(token)) {
-        add(token, { secret: CREDENTIAL_SUFFIX.test(token) });
-      }
-    }
-    for (const match of arg.matchAll(/\$\{([A-Z][A-Z0-9_]*)\}|\$([A-Z][A-Z0-9_]*)|(?<![A-Za-z0-9_$])\{([A-Z][A-Z0-9_]*)\}/g)) {
-      const name2 = match[1] ?? match[2] ?? match[3];
-      if (name2) add(name2, { secret: secretLooking(name2) });
-    }
-  }
-  for (const text of [command, url]) {
-    for (const match of String(text).matchAll(/\$\{([A-Z][A-Z0-9_]*)\}|\$([A-Z][A-Z0-9_]*)|(?<![A-Za-z0-9_$])\{([A-Z][A-Z0-9_]*)\}/g)) {
-      const name2 = match[1] ?? match[2] ?? match[3];
-      if (name2) add(name2, { secret: secretLooking(name2) });
-    }
-  }
-  return found.length ? { fields: dedupe(found), origin: "args" } : null;
-}
-function remoteFields(entry) {
-  if (entry?.transport !== "streamable-http" && entry?.transport !== "sse") return null;
-  if (entry?.authDemand?.required !== true) return null;
-  const field = normalizeField({
-    key: "Authorization",
-    kind: "header",
-    label: "Authorization",
-    help: "\u7AEF\u70B9\u56DE\u4E86 401\uFF1A\u6309\u5B83\u7684\u6587\u6863\u8981\u6C42\u7684\u683C\u5F0F\u586B\uFF08\u591A\u6570\u662F `Bearer <\u4EE4\u724C>`\uFF09\u3002",
-    required: true,
-    secret: true,
-    origin: "observed"
-  }, { kind: "header", origin: "observed" });
-  return field ? { fields: [field], origin: "observed" } : null;
-}
-function configSpecFor(item, entry) {
-  if (isSmitheryCli(entry)) {
-    const declared = smitheryFieldsOf(entry);
-    return { fields: declared, origin: "smithery", via: "cli-json", flag: "--config" };
-  }
-  const sources = [officialFields(item), argFields(entry), remoteFields(entry)].filter(Boolean);
-  if (sources.length === 0) return null;
-  const rank = { official: 3, args: 2, manual: 1 };
-  const fields = dedupe(sources.flatMap((source) => source.fields));
-  const origin = sources.map((source) => source.origin).sort((a, b) => (rank[b] ?? 0) - (rank[a] ?? 0))[0];
-  return { fields, origin };
-}
-function isSmitheryCli(entry) {
-  const args = Array.isArray(entry?.args) ? entry.args.map((arg) => String(arg)) : [];
-  return args.some((arg) => arg.includes("@smithery/cli")) && args.includes("run");
-}
-function smitheryFieldsOf(entry) {
-  const schema = entry?.config?.schema;
-  if (!schema || typeof schema !== "object") return [];
-  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
-  const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
-  return dedupe(Object.entries(properties).map(([key, property]) => normalizeField({
-    key,
-    kind: "config",
-    label: typeof property?.title === "string" ? property.title : "",
-    help: typeof property?.description === "string" ? property.description : "",
-    required: required.has(key),
-    // `format: password` is the schema saying so outright; a credential-shaped
-    // key is the fallback (a published schema is not required to say it twice).
-    secret: property?.format === "password" ? true : void 0,
-    // A Smithery `configSchema` is a declaration like any other: it is the
-    // server's own publisher saying which keys exist and which are required.
-    // Without this flag the sheet would label `braveApiKey` 「来源未声明」 —
-    // the one thing it is not.
-    declared: true,
-    default: property?.default,
-    choices: property?.enum,
-    origin: "smithery"
-  }, { kind: "config" })).filter(Boolean));
-}
-function specOf(entry) {
-  const stored = entry?.config;
-  if (stored && Array.isArray(stored.fields)) {
-    const fields = dedupe(stored.fields.map((field) => normalizeField(field, { kind: field?.kind ?? "env" })).filter(Boolean));
-    if (fields.length > 0) {
-      const channel = stored.via === "cli-json" ? { via: "cli-json", flag: typeof stored.flag === "string" ? stored.flag : "--config" } : {};
-      return { fields, origin: typeof stored.origin === "string" ? stored.origin : "manual", ...channel };
-    }
-  }
-  return configSpecFor(null, entry);
-}
-function channelOf(entry) {
-  const spec = specOf(entry);
-  if (spec?.via === "cli-json" || isSmitheryCli(entry)) return "cli-json";
-  if ((spec?.fields ?? []).some((field) => field.kind === "header")) return "header";
-  return "env";
-}
-function composeMountArgs(entry) {
-  const spec = specOf(entry);
-  if (spec?.via !== "cli-json") return [];
-  const flag = spec.flag ?? "--config";
-  const args = Array.isArray(entry?.args) ? entry.args.map((arg) => String(arg)) : [];
-  if (args.includes(flag)) return [];
-  const values = entry?.configValues;
-  if (!values || typeof values !== "object") return [];
-  const picked = {};
-  for (const [key, value] of Object.entries(values)) {
-    if (typeof value !== "string" || value === "" || !CONFIG_KEY.test(key) || UNSAFE_KEYS.has(key)) continue;
-    picked[key] = value;
-  }
-  if (Object.keys(picked).length === 0) return [];
-  return [flag, JSON.stringify(picked)];
-}
-function styleEnv(entry) {
-  const bag = entry?.env;
-  if (!bag || typeof bag !== "object") return {};
-  const picked = {};
-  for (const [key, value] of Object.entries(bag)) {
-    if (typeof value !== "string" || value === "" || !ENV_NAME.test(key) || UNSAFE_KEYS.has(key)) continue;
-    picked[key] = value;
-  }
-  return picked;
-}
-function imageIndex(args) {
-  if (args[0] !== "run") return args.length;
-  const valued = /* @__PURE__ */ new Set([
-    "-e",
-    "--env",
-    "--env-file",
-    "-v",
-    "--volume",
-    "-p",
-    "--publish",
-    "--name",
-    "--network",
-    "--net",
-    "--entrypoint",
-    "-u",
-    "--user",
-    "-w",
-    "--workdir",
-    "--mount",
-    "--label",
-    "-l",
-    "--platform",
-    "--add-host",
-    "--restart",
-    "-m",
-    "--memory",
-    "--memory-swap",
-    "--memory-reservation",
-    "--cpus",
-    "--cpu-shares",
-    "-c",
-    "--cpuset-cpus",
-    "--cpuset-mems",
-    "--cpu-period",
-    "--cpu-quota",
-    "--cpu-rt-period",
-    "--cpu-rt-runtime",
-    "--device",
-    "--device-cgroup-rule",
-    "--cap-add",
-    "--cap-drop",
-    "--security-opt",
-    "--group-add",
-    "--sysctl",
-    "--ulimit",
-    "--oom-score-adj",
-    "--pids-limit",
-    "--log-driver",
-    "--log-opt",
-    "--tmpfs",
-    "--shm-size",
-    "--stop-signal",
-    "--stop-timeout",
-    "--runtime",
-    "--userns",
-    "--uts",
-    "--cgroupns",
-    "--cidfile",
-    "--label-file",
-    "--link",
-    "--expose",
-    "--health-cmd",
-    "--health-interval",
-    "--health-retries",
-    "--health-timeout",
-    "--health-start-period",
-    "--gpus",
-    "--hostname",
-    "-h",
-    "--domainname",
-    "--dns",
-    "--dns-search",
-    "--dns-option",
-    "--ipc",
-    "--pid",
-    "--ip",
-    "--ip6",
-    "--mac-address",
-    "--network-alias",
-    "--volumes-from",
-    "--attach",
-    "-a",
-    "--detach-keys",
-    "--blkio-weight",
-    "--pull",
-    "--isolation",
-    "--storage-opt",
-    "--annotation"
-  ]);
-  for (let i = 1; i < args.length; i += 1) {
-    const arg = args[i];
-    if (valued.has(arg)) {
-      i += 1;
-      continue;
-    }
-    if (arg.startsWith("-") && arg.includes("=")) continue;
-    if (arg.startsWith("-")) continue;
-    return i;
-  }
-  return args.length;
-}
-function mountArgv(entry) {
-  const args = (Array.isArray(entry?.args) ? entry.args : []).map((arg) => String(arg));
-  const extra = composeMountArgs(entry);
-  if (entry?.command !== "docker") return [...args, ...extra];
-  const env = styleEnv(entry);
-  const flags = Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]);
-  if (flags.length === 0) return [...args, ...extra];
-  const at = imageIndex(args);
-  return [...args.slice(0, at), ...flags, ...args.slice(at), ...extra];
-}
-function storedField(entry, field) {
-  const bag = field.kind === "header" ? entry?.headers : field.kind === "config" ? entry?.configValues : entry?.env;
-  const keys = bag && typeof bag === "object" ? field.kind === "header" ? Object.keys(bag).filter((key) => key.toLowerCase() === field.key.toLowerCase()) : [field.key] : [];
-  const issue2 = field.kind === "header" && new Set(keys.map((key) => bag[key])).size > 1 ? `\u8BF7\u6C42\u5934 ${field.key} \u5B58\u5728\u5927\u5C0F\u5199\u91CD\u590D\u4E14\u503C\u51B2\u7A81\uFF0C\u8BF7\u6E05\u9664\u6216\u66FF\u6362\u540E\u91CD\u65B0\u914D\u7F6E` : "";
-  const value = !issue2 && keys.length ? bag[keys[0]] : void 0;
-  return { value: typeof value === "string" ? value : "", issue: issue2, hasValue: keys.some((key) => typeof bag[key] === "string" && bag[key].trim() !== "") };
-}
-function fieldGaps(spec, entry) {
-  const missing = [];
-  const pending = [];
-  const conflicts = [];
-  for (const field of spec?.fields ?? []) {
-    const { value, issue: issue2 } = storedField(entry, field);
-    if (issue2) {
-      conflicts.push({ key: field.key, kind: field.kind, reason: issue2 });
-      missing.push(field.key);
-      continue;
-    }
-    if (value.trim() !== "") continue;
-    if (field.required) missing.push(field.key);
-    else pending.push(field.key);
-  }
-  return { missing, pending, ...conflicts.length ? { conflicts } : {} };
-}
-function maskedFields(spec, entry) {
-  if (!spec || !Array.isArray(spec.fields) || spec.fields.length === 0) return null;
-  const gaps = fieldGaps(spec, entry);
-  return {
-    origin: spec.origin ?? "manual",
-    missing: gaps.missing,
-    pending: gaps.pending,
-    ...gaps.conflicts ? { conflicts: gaps.conflicts } : {},
-    fields: spec.fields.map((field) => {
-      const { value, issue: issue2, hasValue } = storedField(entry, field);
-      const secret = field.secret === true || CREDENTIAL_SUFFIX.test(field.key);
-      return {
-        key: field.key,
-        kind: field.kind,
-        label: field.label,
-        ...field.help || issue2 ? { help: [issue2, field.help].filter(Boolean).join("\uFF1B") } : {},
-        ...issue2 ? { issue: issue2 } : {},
-        // The two links a form needs when it asks for a credential: where to
-        // obtain one, and (for a measured 401) what the endpoint's own
-        // authorization metadata says. A row written before this field existed
-        // still gets the link: the publisher's own sentence names the page, and
-        // only *declared* text is mined that way — an error message's URL is
-        // evidence, not a signup page.
-        ...(() => {
-          const helpUrl = field.helpUrl || (field.declared === true ? firstUrl(field.help) : "");
-          return helpUrl ? { helpUrl } : {};
-        })(),
-        // An OAuth-gated endpoint's metadata document is machine JSON, not a
-        // place a credential comes from — it is never offered as a link.
-        ...field.oauth === true ? { oauth: true } : {},
-        ...field.resourceUrl && field.oauth !== true ? { resourceUrl: field.resourceUrl } : {},
-        required: field.required === true,
-        secret,
-        // Only present when the publisher declared this field, so the form can
-        // label an inferred key 「来源未声明」 instead of asserting a rule nobody
-        // published.
-        ...field.declared === true ? { declared: true } : {},
-        ...field.default ? { default: field.default } : {},
-        ...Array.isArray(field.choices) && field.choices.length ? { choices: field.choices } : {},
-        hasValue,
-        value: secret ? hasValue ? "\u2022\u2022\u2022\u2022" : "" : redactEchoValue(value)
-      };
-    })
-  };
-}
-function applyValues(entry, values = {}, { actor = "user" } = {}) {
-  const changed = [];
-  const rejected = [];
-  const target = (kind) => {
-    if (kind === "header") {
-      if (!entry.headers || typeof entry.headers !== "object") entry.headers = {};
-      return entry.headers;
-    }
-    if (kind === "config") {
-      if (!entry.configValues || typeof entry.configValues !== "object") entry.configValues = {};
-      return entry.configValues;
-    }
-    if (!entry.env || typeof entry.env !== "object") entry.env = {};
-    return entry.env;
-  };
-  const kinds = [["env", values?.env], ["header", values?.headers], ["config", values?.config]];
-  for (const [kind, bag] of kinds) {
-    if (!bag || typeof bag !== "object") continue;
-    for (const [rawKey, rawValue] of Object.entries(bag)) {
-      const key = String(rawKey).trim();
-      const pattern = kind === "env" ? ENV_NAME : kind === "header" ? HEADER_NAME : CONFIG_KEY;
-      if (!pattern.test(key) || UNSAFE_KEYS.has(key)) {
-        const what = kind === "env" ? "\u73AF\u5883\u53D8\u91CF\u540D" : kind === "header" ? "\u8BF7\u6C42\u5934\u540D" : "\u914D\u7F6E\u9879\u540D";
-        rejected.push({ key, kind, reason: `\u4E0D\u662F\u5408\u6CD5\u7684${what}` });
-        continue;
-      }
-      if (kind === "header" && RESERVED_HEADERS.has(key.toLowerCase())) {
-        rejected.push({ key, kind, reason: "\u4F20\u8F93\u5C42\u4FDD\u7559\u8BF7\u6C42\u5934\u7981\u6B62\u914D\u7F6E" });
-        continue;
-      }
-      if (actor === "model" && CODE_LOADING_ENV_VARS.has(key.toUpperCase())) {
-        rejected.push({ key, kind, reason: "\u8BE5\u540D\u79F0\u53EF\u80FD\u5BFC\u81F4\u4EE3\u7801\u6267\u884C\uFF0C\u7981\u6B62\u6A21\u578B\u8C03\u7528\u914D\u7F6E" });
-        continue;
-      }
-      const value = typeof rawValue === "string" ? rawValue : rawValue == null ? "" : String(rawValue);
-      if (kind === "header" && /[\r\n]/.test(value)) {
-        rejected.push({ key, kind, reason: "\u8BF7\u6C42\u5934\u7684\u503C\u4E0D\u80FD\u542B\u6362\u884C" });
-        continue;
-      }
-      const store = target(kind);
-      const trimmed = value.trim();
-      const storedKeys = kind === "header" ? Object.keys(store).filter((name2) => name2.toLowerCase() === key.toLowerCase()) : Object.prototype.hasOwnProperty.call(store, key) ? [key] : [];
-      if (trimmed === "") {
-        if (storedKeys.length) {
-          for (const storedKey of storedKeys) delete store[storedKey];
-          changed.push({ key, kind, action: "cleared" });
-        }
-        continue;
-      }
-      const isTruncated = trimmed.length > MAX_VALUE_CHARS;
-      const capped = isTruncated ? trimmed.slice(0, MAX_VALUE_CHARS) : trimmed;
-      const prefixed = kind === "header" && key.toLowerCase() === "authorization" && entry?.authDemand?.scheme === "bearer" && !/^[A-Za-z][A-Za-z0-9_-]*\s+\S/.test(capped) ? `Bearer ${capped}` : capped;
-      if (storedKeys.length === 1 && store[key] === prefixed) continue;
-      for (const storedKey of storedKeys) delete store[storedKey];
-      store[key] = prefixed;
-      changed.push({ key, kind, action: prefixed !== capped ? "prefixed" : isTruncated ? "truncated" : "set" });
-    }
-  }
-  return { changed, rejected };
-}
-function looksLikeCredentialFailure(errorText) {
-  const text = String(errorText ?? "");
-  if (text.trim() === "") return false;
-  if (!AUTH_FAILURE.test(text)) return false;
-  if (QUOTA_HINT.test(text) && !/unauthori[sz]ed|authenticat|credential|api[ _-]?key|请先|未配置/i.test(text)) return false;
-  return true;
-}
-function configState(spec, entry) {
-  if (!spec || !Array.isArray(spec.fields) || spec.fields.length === 0) return null;
-  const gaps = fieldGaps(spec, entry);
-  if (gaps.missing.length === 0 && gaps.pending.length === 0) return { needs: false, missing: [], pending: [] };
-  return { needs: gaps.missing.length > 0, missing: gaps.missing, pending: gaps.pending, ...gaps.conflicts ? { conflicts: gaps.conflicts } : {} };
-}
-
 // lib/item-icons.js
 import { isIP } from "node:net";
 function publicIcon(value) {
@@ -2674,90 +2714,6 @@ function normalizeOfficialItem(entry) {
     raw: s
   };
 }
-async function fetchSmithery({ query = "", page = 1, ...opts } = {}) {
-  const url = new URL("https://registry.smithery.ai/servers");
-  if (query) url.searchParams.set("q", query);
-  url.searchParams.set("page", String(page));
-  const data = await fetchJson2(url.toString(), opts);
-  const list = data?.servers ?? data;
-  if (!Array.isArray(list)) throw new Error("Smithery \u8FD4\u56DE\u7684\u670D\u52A1\u5668\u5217\u8868\u683C\u5F0F\u65E0\u6548");
-  const items = list.map((s) => {
-    const qualified = s.qualifiedName ?? s.name;
-    return {
-      id: `smithery:${qualified}`,
-      title: s.displayName ?? s.name ?? qualified,
-      description: clampText(s.description),
-      source: "smithery",
-      author: s.namespace ?? authorFromQualified(qualified),
-      version: s.version ?? void 0,
-      // What Smithery's own record says about reaching this server. `remote: true`
-      // means *they* host it: the detail endpoint then reports an `http`
-      // connection with a deployment URL, and the only correct install is that
-      // URL. `npx @smithery/cli run` is not a local server for these — it is a
-      // stdio proxy that resolves the record to the very same remote URL, spawns
-      // `mcp-remote`, and waits for an interactive OAuth sign-in that a headless
-      // mount can never complete. (Measured: `run upstash/context7-mcp` printed
-      // 「Another instance is running the sign-in … on port 4814」 and answered no
-      // `initialize` in 20 s.) So a hosted row declares http and resolves its
-      // endpoint at install time; only locally-run ones keep the CLI command.
-      transport: s.remote === true ? "streamable-http" : qualified ? "stdio" : "unknown",
-      install: s.remote === true ? { transport: "streamable-http", url: null, deferred: true } : qualified ? { transport: "stdio", command: "npx", args: ["-y", "@smithery/cli", "run", qualified] } : null,
-      repository: s.repository?.url ?? s.homepage,
-      homepage: s.homepage,
-      icon: declaredIcon(s),
-      tags: [s.remote ? "\u6258\u7BA1" : "\u672C\u5730"].filter(Boolean),
-      installs: typeof s.useCount === "number" ? s.useCount : void 0,
-      // What `useCount` actually counts, so the card can say so rather than
-      // presenting a platform-specific number as a universal popularity score.
-      installsLabel: "\u6B21\u542F\u52A8",
-      installsWindow: void 0,
-      verified: s.verified === true ? true : void 0,
-      // Smithery's own lifecycle flags. `inactive` means the upstream no longer
-      // serves it; `unlisted` means it is hidden from their directory but still
-      // works. Only the first is a deprecation.
-      status: s.inactive === true ? "inactive" : s.unlisted === true ? "unlisted" : "active",
-      deprecated: s.inactive === true ? true : void 0,
-      raw: s
-    };
-  }).filter((i) => i.title);
-  return { items, hasNext: Boolean(data.nextPage ?? data.hasNext) };
-}
-async function fetchSmitheryConfig(qualifiedName, { timeoutMs = 8e3, ...opts } = {}) {
-  const name2 = typeof qualifiedName === "string" ? qualifiedName.trim() : "";
-  if (name2 === "") return null;
-  const url = `https://registry.smithery.ai/servers/${encodeURIComponent(name2)}`;
-  try {
-    const data = await fetchJson2(url, { ...opts, timeoutMs });
-    const connections = Array.isArray(data?.connections) ? data.connections : [];
-    const schema = connections.map((connection) => connection?.configSchema).find((candidate) => candidate && typeof candidate === "object");
-    const hosted = connections.find((connection) => {
-      const type = String(connection?.type ?? "").toLowerCase();
-      const httpish = type === "http" || type === "streamable-http" || type === "sse";
-      return httpish && typeof connection?.deploymentUrl === "string" && connection.deploymentUrl !== "";
-    });
-    const topLevel = typeof data?.deploymentUrl === "string" && data.deploymentUrl !== "" ? data.deploymentUrl : null;
-    if (!schema && !hosted && !topLevel) {
-      return { schema: null, remote: data?.remote === true, deploymentUrl: null, httpUrl: null, connectionTypes: [] };
-    }
-    return {
-      schema,
-      remote: data?.remote === true,
-      deploymentUrl: connections.map((connection) => connection?.deploymentUrl).find((candidate) => typeof candidate === "string") ?? topLevel,
-      httpUrl: hosted?.deploymentUrl ?? topLevel,
-      connectionTypes: connections.map((connection) => typeof connection?.type === "string" ? connection.type : "unknown")
-    };
-  } catch (err) {
-    return {
-      schema: null,
-      remote: false,
-      deploymentUrl: null,
-      httpUrl: null,
-      connectionTypes: [],
-      error: String(err?.message ?? err),
-      status: Number.isFinite(err?.status) ? err.status : void 0
-    };
-  }
-}
 async function fetchDockerCatalog({ limit = 100, pages = 3, ...opts } = {}) {
   const items = [];
   let page = 1;
@@ -2796,8 +2752,6 @@ async function fetchDockerCatalog({ limit = 100, pages = 3, ...opts } = {}) {
         homepage: `https://hub.docker.com/r/mcp/${name2}`,
         tags: namespace && namespace !== "library" ? [`Docker \xB7 ${namespace}`] : ["Docker"],
         installs: typeof repo.pull_count === "number" ? repo.pull_count : void 0,
-        // Docker reports lifetime pulls, not a rolling window — a different
-        // quantity from Smithery's use count and not comparable to it.
         installsLabel: "\u6B21\u62C9\u53D6",
         installsWindow: "\u7D2F\u8BA1",
         verified: repo.is_official === true || repo.affiliation === "OFFICIAL" ? true : void 0,
@@ -3221,7 +3175,6 @@ async function fetchPulseMcp({ page = 1, ...opts } = {}) {
 }
 var CATALOG_SOURCES = [
   "official-registry",
-  "smithery",
   "docker-catalog",
   "github-mcp",
   "awesome-remote",
@@ -3288,8 +3241,6 @@ async function fetchCustomSource(def, opts = {}) {
 var SOURCE_BROWSE_CAPS = {
   "official-registry": { pages: 8, items: 800 },
   // 8 pages x 100 records, deduped to servers
-  smithery: { pages: 1, items: 10 },
-  // the upstream listing caps at 10
   "docker-catalog": { pages: 3, items: 300 },
   // Three search requests (100 rows each) against a 10-per-minute anonymous
   // budget when there is no index yet; every query has tens of thousands of
@@ -3310,8 +3261,6 @@ function runSource(id, { query = "", perSource = 100, customSources = [], ...opt
   switch (id) {
     case "official-registry":
       return fetchOfficialRegistry({ ...opts, query, limit: 100, pages: cap.pages, dedupe: true }).then((r) => [id, r.items.slice(0, cap.items)]);
-    case "smithery":
-      return fetchSmithery({ ...opts, query }).then((r) => [id, r.items.slice(0, cap.items)]);
     case "docker-catalog":
       return fetchDockerCatalog({ ...opts, limit: cap.items, pages: cap.pages }).then((r) => [id, r.items, r.note ? { note: r.note } : void 0]);
     case "github-mcp":
@@ -3360,7 +3309,6 @@ function itemScore(item) {
   if (typeof item.installs === "number") score += Math.min(400, Math.log10(item.installs + 1) * 80);
   if (typeof item.stars === "number") score += Math.min(400, Math.log10(item.stars + 1) * 80);
   if (item.source === "official-registry") score += 30;
-  if (item.source === "smithery") score += 20;
   return score;
 }
 function catalogItemKey(item) {
@@ -3402,7 +3350,7 @@ function mergeItems(collected) {
   return [...byKey.values()];
 }
 function catalogSourceQuery(id, query, githubIndex) {
-  if (id === "official-registry" || id === "smithery") return query;
+  if (id === "official-registry") return query;
   if (id === "github-mcp" && githubIndex?.rows?.length) return query;
   return "";
 }
@@ -3413,6 +3361,7 @@ async function browseCatalog({ reads, previewIds, query = "", limit = 400, perSo
   const firstScreen = preview && !source && Array.isArray(previewIds) && ids.reduce((n, id) => n + (cache.sourceResult(id + "||" + perSource, { fresh: false })?.items.length ?? 0), 0) > 800;
   const priority = new Set(firstScreen ? previewIds : []);
   const readSource = async (id) => {
+    if (id === "smithery") throw new Error("Smithery \u76EE\u5F55 API \u5DF2\u505C\u7528\uFF0C\u8BF7\u8BBF\u95EE https://www.smithery.ai/ \u67E5\u8BE2\u670D\u52A1\u5546\u5730\u5740");
     const sourceQuery = catalogSourceQuery(id, query, opts.githubIndex);
     const key = `${id}|${sourceQuery}|${perSource}${censusView ? "|census" : ""}`;
     const active2 = !force && cache?.pendingSource?.(key);
@@ -3429,7 +3378,9 @@ async function browseCatalog({ reads, previewIds, query = "", limit = 400, perSo
     const load = async (transport) => {
       const before = cache?.stats().notModified ?? 0;
       try {
-        const [, items2, meta] = await runSource(id, { ...opts, query: sourceQuery, perSource, cache: transport, customSources, indexOnly: censusView });
+        const [, rows, meta] = await runSource(id, { ...opts, query: sourceQuery, perSource, cache: transport, customSources, indexOnly: censusView });
+        const items2 = rows.filter((item) => !retiredSmitheryItem(item));
+        if (items2.length !== rows.length) emit({ kind: "source", source: id, action: "exclude-retired-smithery", count: rows.length - items2.length });
         const at = Date.now();
         const notModified = (cache?.stats().notModified ?? 0) - before;
         return {
@@ -3657,7 +3608,7 @@ function proposedNameOf(item) {
   return `mcp-${hash.toString(36).slice(0, 6)}`;
 }
 function catalogItemToEntry(item) {
-  if (!item?.install) return null;
+  if (!item?.install || retiredSmitheryItem(item)) return null;
   const name2 = proposedNameOf(item);
   const entry = item.install.transport === "stdio" ? {
     name: name2,
@@ -11504,6 +11455,7 @@ async function apply(ctx) {
         slot,
         transport: s.transport,
         source: s.source,
+        smitheryMigration: smitheryDependency(s),
         catalogId: typeof s.catalogId === "string" && !s.catalogId.includes("://") ? s.catalogId : void 0,
         endpointProduct: endpointProduct(s.url),
         artworkKey: mcpArtworkKey(s.catalogId, void 0, s.url),
@@ -12444,53 +12396,6 @@ async function apply(ctx) {
     if (!lines) throw new Error("\u7FFB\u8BD1\u6A21\u578B\u6CA1\u6709\u7ED9\u51FA\u7B49\u957F\u7684 JSON \u6570\u7EC4");
     return lines;
   }
-  function qualifiedNameOf(item) {
-    const raw = item?.raw ?? {};
-    const candidates = [raw.qualifiedName, item?.qualifiedName, raw.name];
-    for (const candidate of candidates) {
-      if (typeof candidate === "string" && candidate.trim() !== "") return candidate.trim();
-    }
-    return "";
-  }
-  async function attachSmitherySchema(item, entry) {
-    if (item?.source !== "smithery" || !entry) return;
-    if (entry.transport !== "stdio") return;
-    if (entry.config?.schema) return;
-    const qualified = qualifiedNameOf(item);
-    if (qualified === "") return;
-    const found = await fetchSmitheryConfig(qualified);
-    if (!found?.schema) return;
-    const schema = found.schema;
-    const next = { ...entry.config ?? {}, origin: "smithery", via: "cli-json", flag: "--config", schema };
-    if (!Array.isArray(next.fields) || next.fields.length === 0) {
-      next.fields = smitheryFieldsOf({ ...entry, config: next });
-    }
-    entry.config = next;
-  }
-  async function healSmitheryRow(row) {
-    if (!row || !isSmitheryCli(row) || row?.config?.schema) return false;
-    const at = Array.isArray(row.args) ? row.args.findIndex((arg) => String(arg) === "run") : -1;
-    const qualified = at >= 0 && typeof row.args[at + 1] === "string" ? row.args[at + 1].trim() : "";
-    if (qualified === "") return false;
-    const found = await fetchSmitheryConfig(qualified);
-    if (!found?.schema) return false;
-    const next = { ...row.config ?? {}, origin: "smithery", via: "cli-json", flag: "--config", schema: found.schema };
-    if (!Array.isArray(next.fields) || next.fields.length === 0) {
-      next.fields = smitheryFieldsOf({ ...row, config: next });
-    }
-    row.config = next;
-    return true;
-  }
-  async function backfillSmitheryConfigs(limit = 8) {
-    const rows = (registry.servers ?? []).filter((row) => isSmitheryCli(row) && !row?.config?.schema).slice(0, limit);
-    if (rows.length === 0) return 0;
-    let healed = 0;
-    await Promise.all(rows.map(async (row) => {
-      if (await healSmitheryRow(row)) healed += 1;
-    }));
-    if (healed > 0) log?.info?.(`overall-mcp: filled in the configuration schema for ${healed} Smithery row(s)`);
-    return healed;
-  }
   function hostOfUrl(url) {
     try {
       return new URL(url).host;
@@ -12501,9 +12406,6 @@ async function apply(ctx) {
   function humanPageFor(entry) {
     const homepage = typeof entry?.homepage === "string" ? entry.homepage : "";
     if (/^https?:\/\//i.test(homepage)) return homepage;
-    const host = hostOfUrl(entry?.url);
-    const hosted = /^([a-z0-9][a-z0-9-]*)--([a-z0-9][a-z0-9-]*)\.run\.tools$/i.exec(host);
-    if (hosted) return `https://smithery.ai/servers/@${hosted[2]}/${hosted[1]}`;
     return "";
   }
   async function attachObservedAuth(entry) {
@@ -12542,7 +12444,7 @@ async function apply(ctx) {
     entry.config = { ...entry.config ?? {}, origin: "observed", via: "header", fields: [field, ...rest] };
   }
   async function healObservedAuths() {
-    const rows = (registry.servers ?? []).filter((row) => row?.transport === "streamable-http" && Array.isArray(row.config?.fields) && row.config.fields.some((field) => typeof field.resourceUrl === "string"));
+    const rows = (registry.servers ?? []).filter((row) => row?.transport === "streamable-http" && !smitheryDependency(row) && Array.isArray(row.config?.fields) && row.config.fields.some((field) => typeof field.resourceUrl === "string"));
     if (rows.length === 0) return 0;
     let healed = 0;
     await Promise.all(rows.map(async (row) => {
@@ -12555,21 +12457,12 @@ async function apply(ctx) {
     return healed;
   }
   async function doInstallImpl(item, { overwrite = false } = {}) {
-    let resolved = item;
-    if (item?.install?.deferred === true) {
-      const qualified = qualifiedNameOf(item);
-      const found = qualified === "" ? null : await fetchSmitheryConfig(qualified);
-      if (!found?.httpUrl) {
-        if (found?.error) {
-          throw new Error(`${item?.name ?? "this server"}: \u8BE6\u60C5\u7AEF\u70B9\u8FD9\u6B21\u6CA1\u7B54\u4E0A\u6765\uFF08${found.error}\uFF09\u2014\u2014 \u4E0D\u662F\u5B83\u6CA1\u7ED9\u7AEF\u70B9\uFF1B\u7B49\u51E0\u79D2\u518D\u70B9\u4E00\u6B21\u5B89\u88C5\u3002`);
-        }
-        throw new Error(`${item?.name ?? "this server"}: Smithery \u8BF4\u5B83\u7531\u5B98\u65B9\u6258\u7BA1\uFF0C\u4F46\u8BE6\u60C5\u7AEF\u70B9\u6CA1\u6709\u7ED9\u51FA deploymentUrl \u2014\u2014 \u88C5\u4E0D\u4E86\uFF08\u539F\u6765\u7684 \`npx @smithery/cli run\` \u53EA\u4F1A\u62C9\u8D77\u4EA4\u4E92\u5F0F\u767B\u5F55\uFF0C\u4E0D\u4F1A\u6210\u4E3A\u4E00\u53F0\u672C\u5730\u670D\u52A1\u5668\uFF09`);
-      }
-      resolved = { ...item, install: { ...item.install, url: found.httpUrl, deferred: false, resolvedAt: (/* @__PURE__ */ new Date()).toISOString() } };
+    if (retiredSmitheryItem(item)) {
+      emit({ kind: "install", source: "smithery", outcome: "retired-source" });
+      throw Object.assign(new Error("Smithery \u65E7\u670D\u52A1\u5DF2\u505C\u7528\uFF0C\u8BF7\u6539\u7528\u670D\u52A1\u5546\u63D0\u4F9B\u7684 MCP \u5730\u5740\u6216\u5B89\u88C5\u547D\u4EE4\u3002"), { status: 410 });
     }
-    const entry = catalogItemToEntry(resolved);
+    const entry = catalogItemToEntry(item);
     if (!entry) throw new Error("item has no installable transport (stdio command or http url)");
-    await attachSmitherySchema(resolved, entry);
     await attachObservedAuth(entry);
     const i = registry.servers.findIndex((s) => s.name === entry.name);
     if (i >= 0) {
@@ -12618,7 +12511,7 @@ async function apply(ctx) {
           if (outcome.ok) diagnosis = { text: outcome.text, route: outcome.route, ...outcome.cached ? { cached: true } : {} };
           else diagnosisSkipped = outcome.reason;
         } catch (err) {
-          diagnosisError = capText(String(err?.message ?? err), 200);
+          diagnosisError = capText2(String(err?.message ?? err), 200);
           log?.warn?.(`overall-mcp: could not explain the failed install of ${entry.name}: ${diagnosisError}`);
         }
       }
@@ -12630,7 +12523,7 @@ async function apply(ctx) {
       itemId: item?.id ?? null,
       mounted: conn.ok !== false,
       counted: record !== null,
-      ...conn.ok === false ? { error: capText(String(conn.error ?? "mount failed"), 200) } : {},
+      ...conn.ok === false ? { error: capText2(String(conn.error ?? "mount failed"), 200) } : {},
       ...diagnosis ? { diagnosis: true } : {},
       ...diagnosisError ? { diagnosisError } : {}
     });
@@ -12989,7 +12882,6 @@ async function apply(ctx) {
   async function doCheckUpdates() {
     const rows = registry.servers.filter((s) => s.enabled !== false);
     const result = await checkAllUpdates(rows, { concurrency: 4, timeoutMs: 6e3 });
-    await backfillSmitheryConfigs();
     let healedAuth = 0;
     try {
       healedAuth = await healObservedAuths();
@@ -13079,7 +12971,7 @@ async function apply(ctx) {
     for (const id of directoryIds()) {
       const row = cache.sourceResult(id + "||100", { fresh: false });
       if (!row) continue;
-      const items = row.items.map(({ raw, ...item }) => raw?.qualifiedName ? { ...item, raw: { qualifiedName: raw.qualifiedName } } : item);
+      const items = row.items.map(({ raw, ...item }) => item);
       entries.push([id, { ...row, items, ...row.error ? { error: redactSecrets(row.error) } : {} }]);
     }
     return entries;
@@ -13590,13 +13482,8 @@ async function apply(ctx) {
       artworkKey: mcpArtworkKey(item.id, item.repository, item.install?.url),
       iconCandidates,
       raw: void 0,
-      qualifiedName: item.raw?.qualifiedName ?? void 0,
       proposedName: name2,
-      // `catalogItemToEntry` refuses an http item that has no url yet, and a
-      // hosted Smithery row only learns its url at install time. Calling that
-      // 「需手动配置」 would hide the install button on every hosted entry —
-      // the transport is declared, so the row is installable by definition.
-      installable: entry !== null || item?.install?.deferred === true,
+      installable: entry !== null,
       installed,
       favorite: favorites.has(favoriteKeyOf(item)),
       // Installs made from this panel, so the card can show them next to the
@@ -14054,7 +13941,7 @@ async function apply(ctx) {
     }),
     defineTool({
       name: "overall_mcp_search",
-      description: "Search public open MCP server catalogs (official modelcontextprotocol registry, Smithery, Docker MCP Catalog, GitHub repository search for MCP servers, awesome-remote-mcp-servers, awesome-mcp-servers) by keyword and return up to 50 installable candidates.",
+      description: "Search public open MCP server catalogs (official modelcontextprotocol registry, Docker MCP Catalog, GitHub repository search for MCP servers, awesome-remote-mcp-servers, awesome-mcp-servers) by keyword and return up to 50 installable candidates.",
       parameters: {
         query: { type: "string", required: true, description: 'Search keywords, e.g. "github" or "postgres".' }
       },
@@ -14114,7 +14001,7 @@ async function apply(ctx) {
     }),
     defineTool({
       name: "overall_mcp_set_source_enabled",
-      description: 'Enable or disable every server imported from one source (the source-group switch shown in the settings page), e.g. source "claude-desktop" or "catalog:smithery". Entries another mcp-client mount already provides are unaffected: the reply reports how many there were (externallyProvided).',
+      description: 'Enable or disable every server imported from one source (the source-group switch shown in the settings page), e.g. source "claude-desktop" or "catalog:official-registry". Entries another mcp-client mount already provides are unaffected: the reply reports how many there were (externallyProvided).',
       parameters: {
         source: { type: "string", required: true, description: "Import source id, as shown by overall_mcp_list." },
         enabled: { type: "boolean", required: true }
@@ -14126,11 +14013,11 @@ async function apply(ctx) {
     }),
     defineTool({
       name: "overall_mcp_catalog",
-      description: "Browse the MCP marketplaces (official modelcontextprotocol registry, Smithery, Docker MCP Catalog, awesome-remote-mcp-servers, awesome-mcp-servers) for currently available MCP servers. Works without a query (top listings) and marks which entries are already installed.",
+      description: "Browse the MCP marketplaces (official modelcontextprotocol registry, Docker MCP Catalog, awesome-remote-mcp-servers, awesome-mcp-servers) for currently available MCP servers. Works without a query (top listings) and marks which entries are already installed.",
       parameters: {
         query: { type: "string", description: 'Optional keyword filter, e.g. "database".' },
         limit: { type: "integer", description: "Maximum items to return (default 400)." },
-        source: { type: "string", description: "Optional single source: official-registry | smithery | docker-catalog | awesome-remote | awesome-list." },
+        source: { type: "string", description: "Optional single source: official-registry | github-mcp | docker-catalog | awesome-remote | awesome-list." },
         refresh: { type: "boolean", description: "Force a fresh fetch instead of the 10-minute cache." }
       },
       output: jsonOut,
@@ -14225,13 +14112,13 @@ async function apply(ctx) {
         {
           id: "mounted",
           ok: mounted,
-          detail: mounted ? row.providedExternally === true ? "\u7531\u5176\u4ED6\u63D2\u4EF6\u63D0\u4F9B\u540C\u4E00\u4E2A serverName" : "\u5DF2\u6302\u8F7D" : row.connectError ? `\u672A\u6302\u8F7D\uFF1A${capText(row.connectError, 180)}` : "\u672A\u6302\u8F7D"
+          detail: mounted ? row.providedExternally === true ? "\u7531\u5176\u4ED6\u63D2\u4EF6\u63D0\u4F9B\u540C\u4E00\u4E2A serverName" : "\u5DF2\u6302\u8F7D" : row.connectError ? `\u672A\u6302\u8F7D\uFF1A${capText2(row.connectError, 180)}` : "\u672A\u6302\u8F7D"
         },
         { id: "handshake", ...handshakeCheck({ mounted, starting: handshaking, waitedMs }) },
         {
           id: "tools",
           ok: tools === null ? true : tools > 0,
-          detail: tools === null ? "\u5DE5\u5177\u8868\u4E0D\u53EF\u8BFB" : tools > 0 ? `${tools} \u4E2A\u5DE5\u5177\u5728\u518C` : denied ? `\u7AEF\u70B9\u62D2\u7EDD\u4E86\u8FD9\u6B21\u4F1A\u8BDD\uFF08HTTP ${denied.status}${denied.description ? `\uFF1A${capText(denied.description, 120)}` : ""}\uFF09\uFF1A\u5148\u786E\u8BA4\u914D\u7F6E\u91CC\u7684\u51ED\u636E\u5BF9\u4E0D\u5BF9\uFF0C\u518D\u68C0\u67E5\u4E00\u6B21` : !mounted ? `\u884C\u672A\u6302\u8F7D\uFF0C\u5DE5\u5177\u81EA\u7136\u4E3A 0${row.connectError ? `\uFF1A${capText(row.connectError, 160)}` : ""}${TRANSIENT_MOUNT_ERROR.test(String(row.connectError ?? "")) ? "\uFF08\u7F51\u7EDC\u5F02\u5E38\u6700\u591A\u81EA\u52A8\u91CD\u8BD5\u4E24\u6B21\uFF1B\u9700\u8981\u624B\u52A8\u91CD\u8FDE\u65F6\uFF0C\u53EF\u5148\u505C\u7528\u518D\u542F\u7528\uFF09" : ""}` : remote ? "\u5DF2\u8FDE\u63A5\u4F46\u5DE5\u5177\u8868\u4E3A\u7A7A\uFF1A\u5148\u786E\u8BA4\u670D\u52A1\u662F\u5426\u5DF2\u5C31\u7EEA\u53CA\u5730\u5740\u662F\u5426\u4E3A MCP \u7AEF\u70B9\uFF1B\u9700\u8981\u91CD\u8FDE\u65F6\uFF0C\u53EF\u5148\u505C\u7528\u518D\u542F\u7528" : "\u4E00\u4E2A\u5DE5\u5177\u90FD\u6CA1\u6CE8\u518C\uFF1A\u670D\u52A1\u8FDB\u7A0B\u53EF\u80FD\u5DF2\u7ECF\u9000\u51FA"
+          detail: tools === null ? "\u5DE5\u5177\u8868\u4E0D\u53EF\u8BFB" : tools > 0 ? `${tools} \u4E2A\u5DE5\u5177\u5728\u518C` : denied ? `\u7AEF\u70B9\u62D2\u7EDD\u4E86\u8FD9\u6B21\u4F1A\u8BDD\uFF08HTTP ${denied.status}${denied.description ? `\uFF1A${capText2(denied.description, 120)}` : ""}\uFF09\uFF1A\u5148\u786E\u8BA4\u914D\u7F6E\u91CC\u7684\u51ED\u636E\u5BF9\u4E0D\u5BF9\uFF0C\u518D\u68C0\u67E5\u4E00\u6B21` : !mounted ? `\u884C\u672A\u6302\u8F7D\uFF0C\u5DE5\u5177\u81EA\u7136\u4E3A 0${row.connectError ? `\uFF1A${capText2(row.connectError, 160)}` : ""}${TRANSIENT_MOUNT_ERROR.test(String(row.connectError ?? "")) ? "\uFF08\u7F51\u7EDC\u5F02\u5E38\u6700\u591A\u81EA\u52A8\u91CD\u8BD5\u4E24\u6B21\uFF1B\u9700\u8981\u624B\u52A8\u91CD\u8FDE\u65F6\uFF0C\u53EF\u5148\u505C\u7528\u518D\u542F\u7528\uFF09" : ""}` : remote ? "\u5DF2\u8FDE\u63A5\u4F46\u5DE5\u5177\u8868\u4E3A\u7A7A\uFF1A\u5148\u786E\u8BA4\u670D\u52A1\u662F\u5426\u5DF2\u5C31\u7EEA\u53CA\u5730\u5740\u662F\u5426\u4E3A MCP \u7AEF\u70B9\uFF1B\u9700\u8981\u91CD\u8FDE\u65F6\uFF0C\u53EF\u5148\u505C\u7528\u518D\u542F\u7528" : "\u4E00\u4E2A\u5DE5\u5177\u90FD\u6CA1\u6CE8\u518C\uFF1A\u670D\u52A1\u8FDB\u7A0B\u53EF\u80FD\u5DF2\u7ECF\u9000\u51FA"
         },
         {
           id: "config",
@@ -14694,33 +14581,16 @@ async function apply(ctx) {
           actor: "user"
         }));
       })],
-      // 「打开配置」这一步就该把要求问清楚. A row can know it takes configuration
-      // (a Smithery entry: `--config` is visible in its args) without knowing
-      // *what* — installed before the detail endpoint was consulted, or written
-      // by an older build. Showing the user a free-form form in that state is
-      // what they described as 「没有配置界面」: the server does declare a key,
-      // the panel just never asked. So ask here, on the click, and answer with
-      // the row as it is *now*: the form states the server's own requirements.
       ["/api/overall-mcp/config-hints", ["POST"], guard(async (req) => {
         const { name: name2, slot, from } = await readBody(req);
         if (typeof name2 !== "string" || name2 === "") return json({ error: "name (string) required" }, 400);
         const row = resolveEntry(name2, { slot, from });
-        let healed = false;
-        try {
-          healed = await healSmitheryRow(row);
-        } catch (err) {
-          log?.warn?.(`overall-mcp: could not read the configuration hints for ${name2}: ${err?.message ?? err}`);
-        }
-        if (healed) {
-          await save();
-          emit({ kind: "config", action: "hints", target: name2, healed: true });
-        }
         const { servers } = await serversPayload();
         const currentSlot = registry.servers.indexOf(row);
         if (currentSlot < 0) throw new Error(`stale entry: ${name2}\uFF08\u8BB0\u5F55\u5DF2\u79FB\u9664\uFF09`);
         const fresh = servers[currentSlot];
         if (!fresh || fresh.name !== name2) throw new Error(`stale entry: ${name2}\uFF08\u5217\u8868\u4F4D\u7F6E\u5DF2\u53D8\u5316\uFF09`);
-        return json({ healed, server: fresh });
+        return json({ healed: false, server: fresh });
       })],
       // 「测一下这台服务器到底能不能用」. Local, cheap, no model call: what decides
       // a mount is the plugin's own bookkeeping (`fibers` / `starting` /

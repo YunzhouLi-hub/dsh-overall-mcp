@@ -1,6 +1,6 @@
 // Exercise the packaged artifact with the Windows DSH Desktop distribution's own host and pnpm.
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { CATALOG_SOURCES } from '../lib/catalog.js';
 import { activateSkill, skillSnapshot } from '../lib/skill-changes.js';
 import { GH_CACHE_TTL_MS, storeGhCache } from '../lib/github-auth.js';
@@ -51,7 +51,9 @@ async function install(home, packagePath) {
   assert.match(profile.dependencies['dsh-overall-mcp'], new RegExp(path.basename(packagePath).replaceAll('.', '\\.')));
 }
 async function withWeb(home, verify, offline = false) {
-  const job = run([...profileArgs, '--no-open', '--port', '0'], home, offline);
+  // 系统自动分配的低端口可能被 Fetch 禁止访问。
+  const port = randomInt(20000, 49000);
+  const job = run([...profileArgs, '--no-open', '--port', String(port)], home, offline);
   try {
     let url;
     for (let tries = 0; tries < 100; tries++) {
@@ -60,6 +62,7 @@ async function withWeb(home, verify, offline = false) {
       await delay(100);
     }
     assert.ok(url, 'Host did not start: ' + redact(job.output()));
+    assert.equal(new URL(url).port, String(port));
     const entry = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
     assert.equal(entry.status, 303);
     const cookie = entry.headers.getSetCookie().map(value => value.split(';', 1)[0]).join('; ');
@@ -396,10 +399,20 @@ async function verifyLegacyMarketCache() {
   const at = Date.now();
   const write = (name, data) => writeFile(path.join(dir, name), JSON.stringify(data));
   const read = async name => JSON.parse(await readFile(path.join(dir, name), 'utf8'));
+  const sampleSize = 220;
   const entries = CATALOG_SOURCES.filter(id => id !== 'github-mcp').map(source => [source, {
-    at, items: Array.from({ length: 200 }, (_, i) => ({ id: source + ':row-' + i, title: 'row-' + i, source })),
+    at, items: Array.from({ length: sampleSize }, (_, i) => ({ id: source + ':row-' + i, title: 'row-' + i, source })),
   }]);
-  const total = entries.length * 200 + 120;
+  const total = entries.length * sampleSize + 120;
+  const legacy = { source: 'smithery', id: 'smithery:legacy', install: { deferred: true, transport: 'streamable-http' } };
+  entries.push(['smithery', { at, items: [legacy], error: 'ECONNRESET' }]);
+  const servers = [
+    { name: 'old-cli', transport: 'stdio', command: 'npx', args: ['-y', '@smithery/cli@latest', 'run', 'demo'], env: { EXAMPLE: 'preserve' } },
+    { name: 'old-remote', transport: 'streamable-http', url: 'https://server.smithery.ai/demo/mcp' },
+    { name: 'old-proxy', transport: 'streamable-http', url: 'https://demo.run.tools/mcp' },
+    { name: 'migrated', transport: 'streamable-http', url: 'https://vendor.example/mcp' },
+  ].map(row => ({ ...row, source: 'catalog:smithery', enabled: false }));
+  await write('registry.json', { version: 1, servers, favorites: ['smithery:legacy'] });
   const scope = createHash('sha256').update('[]').digest('hex');
   await write('market-mcp.json', { version: 1, kind: 'mcp', account: 'anonymous', at, entries, scope, total: total - 120 });
   await write('github-index.json', { at: new Date(at).toISOString(), complete: true, paused: true,
@@ -414,7 +427,22 @@ async function verifyLegacyMarketCache() {
       recommendationCandidates: [hidden, item], paging: { offset: 0, limit: 20 } } });
   const checkDirectory = async get => {
     const catalog = options => json(get, 'catalog', { method: 'POST', body: { preferCache: true, limit: 10000, ...options } });
+    const registered = (await json(get, 'servers')).servers;
+    assert.deepEqual(registered.map(row => row.smitheryMigration), ['cli', 'proxy', 'proxy', undefined]);
+    const hints = await json(get, 'config-hints', { method: 'POST', body: { name: 'old-cli', slot: 0 } });
+    assert.equal(hints.healed, false);
+    assert.equal(hints.server.smitheryMigration, 'cli');
+    for (const item of [legacy, { source: 'awesome-remote', install: servers[2] }, { source: 'custom:test', install: servers[0] }]) {
+      const response = await get('install', { method: 'POST', body: { item, overwrite: true } });
+      assert.equal(response.status, 410);
+      assert.match((await response.json()).error, /Smithery 旧服务已停用/);
+    }
     const preview = await catalog({ previewIds: [] });
+    assert.equal(Object.hasOwn(preview.sources, 'smithery'), false);
+    assert.doesNotMatch(JSON.stringify((await read('market-mcp.json')).entries), /smithery|ECONNRESET/);
+    const registry = await read('registry.json');
+    assert.deepEqual(registry.servers, servers);
+    assert.deepEqual(registry.favorites, ['smithery:legacy']);
     assert.ok(preview.firstScreen && preview.items.length < total);
     assert.equal(preview.total, total);
     const full = await catalog({});
@@ -433,8 +461,9 @@ async function verifyLegacyMarketCache() {
     assert.doesNotMatch(JSON.stringify(saved), /review\/hidden/);
   }, true);
   const saved = await read('market-mcp.json');
-  await write('market-mcp.json', { ...saved, total: 288 });
+  await write('market-mcp.json', { ...saved, entries: [...saved.entries, ['smithery', { at, items: [legacy] }]], total: 288 });
   await withWeb(home, checkDirectory, true);
+  console.log('PASS 两版缓存均清除 Smithery，保留原配置与收藏，拒绝旧安装请求，直连地址无迁移提示');
   console.log('PASS 离线迁移保留 ClawHub，MCP 首屏、完整目录及重启后的磁盘总数均为 ' + total);
 }
 

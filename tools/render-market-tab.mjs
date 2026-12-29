@@ -965,7 +965,8 @@ assert.ok(String(warnLine[0].props.title).includes('搜索配额已用完（约 
 // which is exactly the state that used to be invisible — 「我加了但它好像没生效」.
 {
   const srcSelect = loadedNodes.find((n) => n.type === 'select'
-    && directChildren(n).some((o) => o.type === 'option' && o.props?.value === 'smithery'));
+    && directChildren(n).some((o) => o.type === 'option' && o.props?.value === 'official-registry'));
+  assert.ok(!directChildren(srcSelect).some(o => o.props?.value === 'smithery'));
   const customOption = directChildren(srcSelect).find((o) => o.props?.value === CUSTOM_SOURCE.id);
   assert.ok(customOption, 'the source filter lists a user-added source');
   assert.equal(textOf(customOption), 'acme/mcp-registry', 'and names it by its label, not its machine id');
@@ -978,6 +979,7 @@ assert.ok(String(warnLine[0].props.title).includes('搜索配额已用完（约 
   assert.ok(manage, 'the manager has a toggle instead of always taking space');
   manage.props.onClick();
   const opened = walk(await render());
+  assert.ok(opened.some(n => n.type === 'a' && n.props.href === 'https://www.smithery.ai/' && n.props.target === '_blank'));
   const openBox = findByKey(opened, 'srcedit')[0];
   const rowText = textOf(openBox);
   assert.ok(rowText.includes('acme/mcp-registry'), 'the row names the source');
@@ -1269,13 +1271,13 @@ function containsNode(root, target) {
     'the provenance line states how many entries survived the filter');
 
   const srcSelect = loadedNodes.find((n) => n.type === 'select'
-    && directChildren(n).some((o) => o.type === 'option' && o.props?.value === 'smithery'));
+    && directChildren(n).some((o) => o.type === 'option' && o.props?.value === 'official-registry'));
   assert.ok(srcSelect, 'the source select exists');
   const before = calls.length;
-  srcSelect.props.onChange({ target: { value: 'smithery' } });
+  srcSelect.props.onChange({ target: { value: 'official-registry' } });
   await render();
   const asked = calls.slice(before).join(' ');
-  assert.ok(asked.includes('source=smithery'),
+  assert.ok(asked.includes('source=official-registry'),
     `choosing a source must re-query the host for it (asked: ${asked || 'nothing'})`);
   console.log('filters: 分类 narrows in place, 全部市场 re-queries the host ✓');
 
